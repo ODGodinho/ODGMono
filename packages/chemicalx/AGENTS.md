@@ -2,174 +2,174 @@
 
 ## 🎯 Purpose
 
-- Framework TypeScript para automação web (scraping, crawling) com abstração sobre Puppeteer/Playwright, retry com lifecycle hooks e DSL baseada em decorators.
-- Helpers utilitários (`retry`, `sleep`, `timeout`, `throwIf`) para controle de fluxo assíncrono com tratamento de erros tipado.
-- Arquitetura Page/Handler: Pages executam ações por **intenção** (não por URL); Handlers validam transições e declaram soluções ou exceções.
+- TypeScript framework for web automation (scraping, crawling): abstraction over Puppeteer/Playwright, retry with lifecycle hooks, and a decorator-based DSL.
+- Utility helpers (`retry`, `sleep`, `timeout`, `throwIf`) for async flow control with typed error handling.
+- Page/Handler architecture: Pages act by **intent** (not by URL); Handlers validate transitions and declare solutions or exceptions.
 
 ## 🚀 Quick Start
 
 ```typescript
-// Helpers — sem browser driver necessário
+// Helpers — no browser driver needed
 import { retry, sleep, timeout, throwIf, RetryAction } from "@odg/chemical-x";
 
 const result = await retry({
     times: 3,
     sleep: 1000,
-    callback: async (attempt) => { /* operação retriable */ },
+    callback: async (attempt) => { /* retriable operation */ },
 });
 
-// Crawler — requer Puppeteer ou Playwright instalado
+// Crawler — requires Puppeteer or Playwright installed
 import { BrowserManager, BasePage, BaseHandler, Container } from "@odg/chemical-x";
 ```
 
 ## 📜 Quick API Reference
 
-**Helpers** — Controle de fluxo assíncrono:
+**Helpers** — async flow control:
 
-| Função | Propósito |
+| Function | Purpose |
 |---|---|
-| `retry(options)` | Retenta callback N vezes com sleep, abort signal e callback `when` para decidir ação por tentativa |
-| `sleep(ms, options?)` | Pausa assíncrona com suporte a `AbortSignal` |
-| `timeout(options)` | Envolve callback com limite de tempo; lança `TimeoutException` se exceder |
-| `throwIf(condition, exception)` | Lança exceção condicionalmente; tipagem `never` quando `condition: true` |
+| `retry(options)` | Retries a callback N times with sleep, abort signal, and a `when` callback that picks the action per attempt |
+| `sleep(ms, options?)` | Async pause with `AbortSignal` support |
+| `timeout(options)` | Wraps a callback with a time limit; throws `TimeoutException` when exceeded |
+| `throwIf(condition, exception)` | Throws conditionally; typed `never` when `condition: true` |
 
 📖 See also: [docs/helpers.md](docs/helpers.md)
 
-**Decorators** — DSL para classes:
+**Decorators** — class DSL:
 
-| Decorator | Propósito |
+| Decorator | Purpose |
 |---|---|
-| `@ODGDecorators.attemptableFlow()` | Retry a nível de classe com lifecycle hooks (`attempt`, `sleep`, `success`, `failure`, `retrying`, `finish`). **Required reading before editing:** [docs/attemptable-flow.md](docs/attemptable-flow.md) |
-| `@ODGDecorators.getterAccess()` | Proxy que intercepta todo acesso a propriedades via `__get(key, value)` |
-| `@ODGDecorators.injectable(name, scope?)` | Registra classe no Container (Inversify) |
-| `@ODGDecorators.registerListener(event, container, options)` | Registra listener de eventos em Container EventEmitter |
+| `@ODGDecorators.attemptableFlow()` | Class-level retry with lifecycle hooks (`attempt`, `sleep`, `success`, `failure`, `retrying`, `finish`). **Required reading before editing:** [docs/attemptable-flow.md](docs/attemptable-flow.md) |
+| `@ODGDecorators.getterAccess()` | Proxy that routes every property access through `__get(key, value)` |
+| `@ODGDecorators.injectable(name, scope?)` | Registers the class for the Container (Inversify) |
+| `@ODGDecorators.registerListener(event, container, options)` | Registers an event listener for a Container EventEmitter |
 
 📖 See also: [docs/decorators.md](docs/decorators.md)
 
-**Crawler** — Automação web:
+**Crawler** — web automation:
 
-| Classe | Propósito |
+| Class | Purpose |
 |---|---|
-| `BrowserManager` | Orquestrador: cria instâncias de Browser e Context via factories injetadas |
-| `Browser` | Wrapper com `@ODGDecorators.getterAccess()` sobre engine do browser; gerencia Contexts |
-| `Context` | Wrapper sobre contexto do browser; gerencia Pages |
-| `Page` | Wrapper sobre page do browser com acesso ao Context pai |
-| `BasePage` (abstract) | Define uma página por intenção; implementa `execute()` + `attempt()` + seletores `$s`/`$$s` |
-| `BaseHandler` (abstract) | Valida transições; implementa `waitForHandler()` + `attempt()`; declara Solution ou Exception |
+| `BrowserManager` | Orchestrator: creates Browser and Context instances through injected factories |
+| `Browser` | `@ODGDecorators.getterAccess()` wrapper over the browser engine; manages Contexts |
+| `Context` | Wrapper over the browser context; manages Pages |
+| `Page` | Wrapper over the browser page, with access to the parent Context |
+| `BasePage` (abstract) | Defines one page per intent; implements `execute()` + `attempt()` + selectors `$s`/`$$s` |
+| `BaseHandler` (abstract) | Validates transitions; implements `waitForHandler()` + `attempt()`; declares a Solution or an Exception |
 
 📖 See also: [docs/crawlers.md](docs/crawlers.md)
 
-**Support** — Utilidades tipadas:
+**Support** — typed utilities:
 
-| Classe | Propósito |
+| Class | Purpose |
 |---|---|
-| `Str` | Manipulação de string: extração monetária (`money()`, `moneys()`), `onlyNumbers()`, `ucFirst()`, `isJson()`, `formatUnicorn()` |
-| `Num` | Wrapper numérico com `toNative()` e `clone()` |
-| `Arr<Type>` | Wrapper de array com `random(length?)` e `clone()` |
-| `File` | Verificação de existência de arquivo via `exists()`. Só Node/Bun: fica fora de `@odg/chemical-x/portable` |
-| `UserAgent` | Identidade de navegador: `toString()` (UA string), `brands()`, `fullVersionList()`, `headers()`, `acceptLanguageHeader()`, `metadata()`, `cdpParams()` |
+| `Str` | String handling: money extraction (`money()`, `moneys()`), `onlyNumbers()`, `ucFirst()`, `isJson()`, `formatUnicorn()` |
+| `Num` | Number wrapper with `toNative()` and `clone()` |
+| `Arr<Type>` | Array wrapper with `random(length?)` and `clone()` |
+| `File` | File existence check via `exists()`. Node/Bun only: not in `@odg/chemical-x/portable` |
+| `UserAgent` | Browser identity: `toString()` (UA string), `brands()`, `fullVersionList()`, `headers()`, `acceptLanguageHeader()`, `metadata()`, `cdpParams()` |
 
 **Enums:**
 
-| Enum | Valores |
+| Enum | Values |
 |---|---|
-| `RetryAction` | `Retry` (forçar retry), `Throw` (lançar), `Resolve` (resolver com undefined), `Default` (seguir `times`) |
-| `UserAgentPlatform` | `Windows`, `MacOS`, `Linux`, `Android`, `ChromeOS` — tokens de `Sec-CH-UA-Platform` |
+| `RetryAction` | `Retry` (force a retry), `Throw` (throw), `Resolve` (resolve with `undefined`), `Default` (follow `times`) |
+| `UserAgentPlatform` | `Windows`, `MacOS`, `Linux`, `Android`, `ChromeOS` — `Sec-CH-UA-Platform` tokens |
 | `UserAgentVersionType` | `Major` (`Sec-CH-UA`), `Full` (`Sec-CH-UA-Full-Version-List`) |
 
 **Container:**
 
-- `Container<T>` estende `TypedContainer` (Inversify); adiciona `getOptional(name)` que retorna `undefined` se não registrado.
+- `Container<T>` extends `TypedContainer` (Inversify); adds `getOptional(name)`, which returns `undefined` when the name is not bound.
 
 ## 🚦 Key Rules
 
 1. **`@attemptableFlow` — required reading**: **WHEN** a task writes, reviews, or debugs anything involving `@attemptableFlow` — the decorated class, its hooks (`attempt`, `sleep`, `retrying`, `finish`, `success`, `failure`), `currentAttempt`, or a caller of `execute()` on a decorated class — the agent **MUST** read [docs/attemptable-flow.md](docs/attemptable-flow.md) **before** editing. The decorator overrides **only** `execute()`, and the consequences do not follow from the signature: `execute()` is the only door into the flow, declaring `failure()` removes the rethrow, `sleep()` is read once, `RetryAction.Retry` ignores `times`.
    📖 See also: [docs/attemptable-flow.md](docs/attemptable-flow.md)
 
-2. **`@attemptableFlow` vs `retry()`**: Use `@attemptableFlow` para retry a nível de classe com lifecycle hooks completo (attempt, success, failure, retrying, finish, sleep). Use `retry()` para retentativa simples de um callback isolado.
+2. **`@attemptableFlow` vs `retry()`**: Use `@attemptableFlow` for class-level retry with the full lifecycle (attempt, success, failure, retrying, finish, sleep). Use `retry()` to retry one isolated callback.
    📖 See also: [docs/decorators.md](docs/decorators.md)
 
-3. **`@getterAccess` — Proxy total**: Todo acesso a propriedade/método passa por `__get(key, value)`. Implementações de Browser, Context e Page usam isso para delegar ao engine subjacente.
+3. **`@getterAccess` — full Proxy**: Every property/method access goes through `__get(key, value)`. The Browser, Context and Page implementations use it to delegate to the underlying engine.
    📖 See also: [docs/decorators.md](docs/decorators.md)
 
-4. **Page Intent Design**: Pages agrupam por **intenção**, não por URL. Uma mesma URL pode ter múltiplas Pages (ex: `LoginPage` para autenticar, `HomeVerificationPage` para validar conteúdo).
+4. **Page Intent Design**: Pages are grouped by **intent**, not by URL. One URL can have several Pages (e.g. `LoginPage` to authenticate, `HomeVerificationPage` to validate content).
    📖 See also: [docs/crawlers.md](docs/crawlers.md)
 
-5. **Handler Validation Contract**: Handlers **validam**, não executam. `waitForHandler()` retorna `Exception` ou `() => Promise<HandlerSolutionType>`. O handler declara Solution (próxima Page) ou lança Exception. Nunca falha silenciosamente.
+5. **Handler Validation Contract**: Handlers **validate**, they do not execute. `waitForHandler()` returns an `Exception` or `() => Promise<HandlerSolutionType>`. The handler declares a Solution (resolving to `RetryAction.Resolve`, `RetryAction.Retry` or an `Exception`) or an Exception. It never fails silently.
    📖 See also: [docs/crawlers.md](docs/crawlers.md)
 
-6. **Container.loadModule() obrigatório**: Classes com `@ODGDecorators.injectable` precisam de `Container.loadModule()` antes da execução. DI binding é responsabilidade do consumidor.
+6. **`ODGDecorators.loadModule(container)` is required**: Classes with `@ODGDecorators.injectable` are bound only after `ODGDecorators.loadModule(container)` runs, before execution. DI binding is the consumer's responsibility.
    📖 See also: [docs/crawlers.md](docs/crawlers.md)
 
-7. **`retry()` com `when` callback**: O callback `when(exception, times)` retorna `RetryAction` para decidir por tentativa: `Retry` (forçar), `Throw` (parar), `Resolve` (resolver com `undefined`), `Default` (seguir contagem `times`).
+7. **`retry()` with a `when` callback**: `when(exception, attempt)` returns a `RetryAction` to decide per attempt: `Retry` (force), `Throw` (stop), `Resolve` (resolve with `undefined`), `Default` (follow the `times` count).
    📖 See also: [docs/helpers.md](docs/helpers.md)
 
-8. **Seletores `$s` e `$$s` em Pages/Handlers**: `$s` define seletor único da página; `$$s` usa `SelectorType` (`Record<string, SelectorType>`): folha `string`/`RegExp`. Ambos são `abstract readonly` em `BasePage`/`BaseHandler`.
+8. **Selectors `$s` and `$$s` in Pages/Handlers**: both are `SelectorType` (`Record<string, …>`) maps; leaves are `string`, `RegExp`, `RegExp[]` or a nested map. `$s` holds the page's own selectors; `$$s` the selector map it reads from. `BasePage` declares both as `abstract readonly` and optional; `BaseHandler` declares only `$$s`, as required `abstract readonly`.
    📖 See also: [docs/crawlers.md](docs/crawlers.md)
 
-9. **`AttemptableInterface` — contrato base**: Tanto `BasePage` quanto `BaseHandler` implementam `AttemptableInterface`. Hooks opcionais: `success()`, `failure(exception)`, `retrying(exception, attempt)`, `finish(exception?)`, `sleep()`. Obrigatórios: `execute()`, `attempt()`.
+9. **`AttemptableInterface` — base contract**: `BasePage` and `BaseHandler` both implement `AttemptableInterface`. Optional hooks: `success()`, `failure(exception)`, `retrying(exception, attempt)`, `finish(exception?)`, `sleep()`. Required: `execute()`, `attempt()`.
    📖 See also: [docs/decorators.md](docs/decorators.md)
 
-10. **`UserAgent` — seed é sempre o major**: A marca GREASE deriva da versão maior declarada, nunca de `Math.random()`. Isso faz a marca girar uma vez por release e ficar estável no ciclo, como o Chromium nativo — uma marca que não bate com o major declarado é, ela própria, um sinal de automação. Aplique tudo de uma vez com `Emulation.setUserAgentOverride` e `cdpParams()`, para o UA string e os client hints contarem a mesma história.
+10. **`UserAgent` — the seed is always the major**: The GREASE brand derives from the declared major version, never from `Math.random()`. The brand then rotates once per release and stays stable within the cycle, like native Chromium — a brand that does not match the declared major is itself an automation signal. Apply everything at once with `Emulation.setUserAgentOverride` and `cdpParams()`, so the UA string and the client hints tell the same story.
 
-11. **`UserAgent` — os dois `platform` do CDP são valores diferentes**: `userAgentMetadata.platform` é o token de `Sec-CH-UA-Platform` (`Windows`, `macOS`, `Chrome OS`); o `platform` de primeiro nível é o que `navigator.platform` vai reportar, congelado pelo Chromium em apenas quatro valores (`Win32`, `MacIntel`, `Linux x86_64`, `Linux armv81`). Mandar o token do hint ali entrega o override, porque nenhum navegador real reporta `Windows` em `navigator.platform`. `cdpParams()` já resolve os dois — não montar o payload à mão.
+11. **`UserAgent` — the two CDP `platform` fields are different values**: `userAgentMetadata.platform` is the `Sec-CH-UA-Platform` token (`Windows`, `macOS`, `Chrome OS`); the top-level `platform` is what `navigator.platform` will report, frozen by Chromium to only four values (`Win32`, `MacIntel`, `Linux x86_64`, `Linux armv81`). Sending the hint token there exposes the override, because no real browser reports `Windows` in `navigator.platform`. `cdpParams()` already resolves both — do not build the payload by hand.
 
-12. **`UserAgent` — `cdpParams().acceptLanguage` é entrada do CDP, não header**: `languages` é a pref nativa `intl.accept_languages` (lista sem pesos). Header de request HTTP é `acceptLanguageHeader()`. O override do CDP não chega em Workers: eles mantêm a lista do próprio navegador (em contexto anônimo, `language::GetIncognitoLanguageList`, ex. pt-BR → `pt-BR,pt,en-US,en`), então envie o mesmo `cdpParams()` aos targets `worker`/`service_worker`. No contexto anônimo, `languages` precisa ser a lista anônima do Chrome para o primeiro idioma (pt-BR → `pt-BR,pt,en-US,en`), porque o override nos targets não cobre o request do script do service worker. A lib exige a lista já expandida como o Chrome faz (`pt-BR,pt,en-US,en`) e lança `InvalidArgumentException` caso contrário: lista vazia, mais de 10 tags, tag malformada (vírgula, `q=`, espaço) ou lista não expandida. Nada é cortado nem corrigido.
+12. **`UserAgent` — `cdpParams().acceptLanguage` is CDP input, not a header**: `languages` is the native `intl.accept_languages` pref (list without weights). The HTTP request header is `acceptLanguageHeader()`. The CDP override does not reach Workers: they keep the browser's own list (in an incognito context, `language::GetIncognitoLanguageList`, e.g. pt-BR → `pt-BR,pt,en-US,en`), so send the same `cdpParams()` to `worker`/`service_worker` targets. In an incognito context, `languages` must be Chrome's incognito list for the first language (pt-BR → `pt-BR,pt,en-US,en`), because the override on the targets does not cover the service worker script request. The lib requires the list already expanded the way Chrome does it (`pt-BR,pt,en-US,en`) and throws `InvalidArgumentException` otherwise: empty list, more than 10 tags, malformed tag (comma, `q=`, space) or a list that is not expanded. Nothing is cut or corrected.
 
 ## 💥 Critical Exceptions
 
-| Exception | Quando é lançada | Handling |
+| Exception | When it is thrown | Handling |
 |---|---|---|
-| `BrowserException` | Falha em operação do browser em runtime (crash, perda de conexão) | Catch e retry ou fallback |
-| `BrowserInstanceException` | Falha ao criar/inicializar instância do browser (extends `BrowserException`) | Verificar setup do driver, retry init |
+| `BrowserException` | Never thrown by the lib: wrappers delegate to the engine without wrapping, so driver errors propagate as the driver's own errors. Exported for the consumer to throw/return on browser failures (crash, lost connection) | Catch and retry, or fallback |
+| `BrowserInstanceException` | Never thrown by the lib (`newBrowser()`/`newPersistentContext()` propagate the factory's error as is). Exported for the consumer to signal browser create/init failures (extends `BrowserException`) | Check the driver setup, retry init |
 | `RetryException` | `times` is not a number (`RetryException("Attempt is not a number")`) — the **only** site that throws it. When attempts run out, what propagates is the **original exception**, not a `RetryException` | Validate `times`/`attempt()`; on exhaustion, handle the domain exception |
-| `TimeoutException` | Operação excede o limite de `timeout()` | Catch e tratar timeout; ajustar limite se válido |
-| `InvalidArgumentException` | Parâmetros inválidos (ex: `times < 1`, timeout negativo) | Validar inputs antes de chamar API |
-| `MoneyNotFoundException` | `Str.money()` não encontra valor monetário na string | Verificar formato da string antes |
-| `MoneyMultipleResultException` | `Str.money()` encontra múltiplos valores; use `Str.moneys()` | Usar `moneys()` para múltiplos valores |
+| `TimeoutException` | The operation exceeds the `timeout()` limit | Catch and handle the timeout; raise the limit if the operation is legitimately slow |
+| `InvalidArgumentException` | Invalid arguments: `timeout()` without a numeric `timeout`, `Arr.random()` on an empty array or with `length` out of range, `UserAgent` version without leading digits or invalid `languages`. Not thrown by `retry()` (`times < 1` runs a single attempt) | Validate inputs before calling the API |
+| `MoneyNotFoundException` | `Str.money()` finds no money value in the string | Check the string format first |
+| `MoneyMultipleResultException` | `Str.money()` finds several values; use `Str.moneys()` | Use `moneys()` for several values |
 
-📖 See also: [docs/exceptions.md](docs/exceptions.md) para referência completa com exemplos de try-catch.
+📖 See also: [docs/exceptions.md](docs/exceptions.md) for the full reference with try-catch examples.
 
 ## ⚠️ Integration Pitfalls
 
-1. **Node 24+ obrigatório** na entrada principal; versões anteriores não são suportadas. A entrada `/portable` roda
-   também fora do Node (veja *Entry Points*).
-2. **Puppeteer/Playwright NÃO incluído**: Crawler APIs requerem driver de browser, mas o consumidor **deve instalar separadamente**. Helpers e Decorators funcionam sem driver.
-3. **DI é responsabilidade do consumidor**: Chemical-X usa Inversify mas **não auto-wira**. Consumidor deve registrar bindings e chamar `Container.loadModule()`.
-4. **Driver não é auto-selecionado**: Consumer configura qual driver usar via binding no Container ou construtor do `BrowserManager`. Puppeteer e Playwright são intercambiáveis via configuração.
-5. **`Container.loadModule()` antes de executar**: Sem essa chamada, classes registradas com `@ODGDecorators.injectable` não estarão disponíveis no container.
-6. **Pages por intenção, não por URL**: Não assuma 1:1 entre URL e Page. Modele Pages pela responsabilidade/ação desejada.
-7. **Handlers não agem — validam**: Handler nunca deve interagir com a page diretamente nem chamar outras Pages. Declara Solution ou lança Exception.
-8. **Dependências de runtime**: `@odg/exception`, `inversify` são dependências obrigatórias em runtime.
-9. **Ordem decorators**: `@ODGDecorators.injectable()` deve ser o primeiro decorator, ficando a cima de todos os demais para evitar criar container sem os demais decorators registrados.
+1. **Node 26+ (or Bun) required** for the main entry; earlier versions are not supported. The `/portable` entry also runs
+   outside Node (see *Entry Points*).
+2. **Puppeteer/Playwright NOT included**: Crawler APIs need a browser driver, which the consumer **must install separately**. Helpers and Decorators work without a driver.
+3. **DI is the consumer's responsibility**: Chemical-X uses Inversify but **does not auto-wire**. The consumer must register bindings and call `ODGDecorators.loadModule(container)`.
+4. **The driver is not auto-selected**: The consumer picks the driver through a Container binding or the `BrowserManager` constructor. Puppeteer and Playwright are interchangeable through configuration.
+5. **`ODGDecorators.loadModule(container)` before executing**: Without this call, classes registered with `@ODGDecorators.injectable` are not available in the container.
+6. **Pages by intent, not by URL**: Do not assume 1:1 between URL and Page. Model Pages by the desired responsibility/action.
+7. **Handlers validate, they do not act**: A Handler never interacts with the page directly nor calls other Pages. It declares a Solution or an Exception.
+8. **Runtime dependencies**: `@odg/exception` and `inversify` are required at runtime.
+9. **Decorator order**: `@ODGDecorators.injectable()` must be the first decorator, above all the others, so the container never gets the class without the other decorators applied.
 
 ## 📖 Detailed Documentation
 
-| Documento | Conteúdo |
+| Document | Content |
 |---|---|
 | [docs/attemptable-flow.md](docs/attemptable-flow.md) | **`@attemptableFlow` in depth** — `execute()` as the only door into the flow, exact lifecycle order, traps (`failure()` removes the rethrow, `sleep()` read once, `Retry` ignores `times`). Required reading when touching the decorator |
-| [docs/helpers.md](docs/helpers.md) | Guia completo de `retry()`, `sleep()`, `timeout()`, `throwIf()` com padrões de uso |
-| [docs/crawlers.md](docs/crawlers.md) | Arquitetura Crawler: BrowserManager, Pages, Handlers, Container/DI, workflow examples |
-| [docs/decorators.md](docs/decorators.md) | `@ODGDecorators.attemptableFlow`, `@ODGDecorators.getterAccess`, `@ODGDecorators.injectable` com lifecycle e exemplos |
-| [docs/exceptions.md](docs/exceptions.md) | Referência completa de exceções com trigger, handling e exemplos |
+| [docs/helpers.md](docs/helpers.md) | Full guide to `retry()`, `sleep()`, `timeout()`, `throwIf()` with usage patterns |
+| [docs/crawlers.md](docs/crawlers.md) | Crawler architecture: BrowserManager, Pages, Handlers, Container/DI, workflow examples |
+| [docs/decorators.md](docs/decorators.md) | `@ODGDecorators.attemptableFlow`, `@ODGDecorators.getterAccess`, `@ODGDecorators.injectable` with lifecycle and examples |
+| [docs/exceptions.md](docs/exceptions.md) | Full exception reference with trigger, handling and examples |
 
-## 🔗 Interfaces Públicas
+## 🔗 Public Interfaces
 
-| Interface | Propósito |
+| Interface | Purpose |
 |---|---|
-| `AttemptableInterface` | Contrato base para Pages e Handlers: `execute()`, `attempt()`, hooks opcionais |
-| `PageInterface` | Extends `AttemptableInterface`; contrato para `BasePage` |
-| `HandlerInterface` | Extends `AttemptableInterface`; adiciona `waitForHandler()` |
-| `GetterAccessInterface` | Define `__get(key, value)` para classes com `@getterAccess` |
-| `CloneableInterface` | Define `clone()` para Support utilities (`Str`, `Num`, `Arr`) |
-| `NativeInterface<Type>` | Define `toNative()` para conversão ao tipo primitivo |
-| `RetryOptionsInterface` | Parâmetros de `retry()`: `times`, `sleep`, `callback`, `signal` |
-| `TimeoutOptionsInterface` | Parâmetros de `timeout()`: `name`, `timeout`, `callback` |
-| `UserAgentOptionsInterface` | Parâmetros de `UserAgent`: só `version` é obrigatório; o resto cai no perfil da plataforma |
-| `UserAgentBrandInterface` | Par `brand` + `version` de uma entrada de brand list |
-| `UserAgentMetadataInterface` | `userAgentMetadata` do CDP (`brands`, `fullVersionList`, `platform`, `mobile`, ...) |
-| `UserAgentOverrideInterface` | Payload completo de `Emulation.setUserAgentOverride` (`platform` = `navigator.platform` congelado) |
-| `UserAgentHeadersInterface` | Headers `Sec-CH-UA-*` já serializados |
+| `AttemptableInterface` | Base contract for Pages and Handlers: `execute()`, `attempt()`, optional hooks |
+| `PageInterface` | Extends `AttemptableInterface`; contract for `BasePage` |
+| `HandlerInterface` | Extends `AttemptableInterface`; adds `waitForHandler()` |
+| `GetterAccessInterface` | Defines `__get(key, value)` for classes with `@getterAccess` |
+| `CloneableInterface` | Defines `clone()` for Support utilities (`Str`, `Num`, `Arr`) |
+| `NativeInterface<Type>` | Defines `toNative()` for conversion to the primitive type |
+| `RetryOptionsInterface` | `retry()` parameters: `times`, `sleep`, `callback`, `signal` |
+| `TimeoutOptionsInterface` | `timeout()` parameters: `name`, `timeout`, `callback` |
+| `UserAgentOptionsInterface` | `UserAgent` parameters: only `version` is required; the rest falls back to the platform profile |
+| `UserAgentBrandInterface` | `brand` + `version` pair of one brand list entry |
+| `UserAgentMetadataInterface` | CDP `userAgentMetadata` (`brands`, `fullVersionList`, `platform`, `mobile`, ...) |
+| `UserAgentOverrideInterface` | Full `Emulation.setUserAgentOverride` payload (`platform` = frozen `navigator.platform`) |
+| `UserAgentHeadersInterface` | `Sec-CH-UA-*` headers, already serialized |
 
 ## 🔍 Entry Points
 

@@ -33,16 +33,17 @@
 - [Dependencies]($-dependencies)
 - [Install](#-install)
   - [Create TsConfig file](#create-tsconfig-file)
+- [odg.json schema](#-odgjson-schema)
 
 ---
 
 ## 🎇 Info
 
-- 🚀 Personal typescript configuration files
+- 🚀 Shared ODG configuration: typescript configuration files and the `odg.json` JSON Schema
 
 ## 🖥 Libraries
 
-- [Node.js 18](https://nodejs.org/?n=dragonsgamers)
+- [Node.js 26+](https://nodejs.org/?n=dragonsgamers) or [Bun](https://bun.sh)
 - [Typescript](https://www.typescriptlang.org/?n=dragonsgamers)
 - [Eslint](https://eslint.org/?n=dragonsgamers)
 - [ODG-Linter-JS](https://github.com/ODGodinho/ODG-Linter-Js?n=dragonsgamers)
@@ -79,6 +80,27 @@ yarn add @odg/tsconfig
     "include": [ "." ]
 }
 ```
+
+## 🧾 odg.json schema
+
+`odg.schema.json` describes `odg.json`, an optional file versioned at a project's top level with what the whole team shares. Point your editor at it:
+
+```json
+{
+    "$schema": "https://cdn.jsdelivr.net/npm/@odg/tsconfig/odg.schema.json",
+    "command": {},
+    "team": {
+        "branch": "{{ card }}",
+        "check": { "lint": "bun run lint", "test": "bun run test", "tsc": "bun run tsc:check" },
+        "rules": []
+    }
+}
+```
+
+- `command`: reserved for `@odg/command`.
+- `team`: read by the `odg-team` Claude Code plugin; see its `references/config.md`.
+- Variables use the `{{ name }}` syntax of `Str.formatUnicorn` from `@odg/chemicalx`.
+- Never put secrets, tokens or local paths in it: the file is versioned.
 
 ### Recommended Node TSConfig settings
 

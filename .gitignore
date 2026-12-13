@@ -119,7 +119,6 @@ web_modules/
 bun.lockb
 
 # Compiled code
-lib/
 dist/
 build/
 
@@ -143,7 +142,7 @@ out/
 !.claude/skills/
 !.claude/clauderules.md
 
-# Code review reports (skills/odg/scripts/review.sh)
-.review/
+# Agent artifacts: code review reports (skills/odg/scripts/review.sh) and the odg-team plugin
+.odg/
 
 skills/odg-workspace/

@@ -1,0 +1,14 @@
+{
+    "$schema": "https://cdn.jsdelivr.net/npm/@odg/tsconfig/odg.schema.json",
+    "command": {},
+    "team": {
+        "branch": "{{ card }}",
+        "check": {
+            "lint": "bun run lint",
+            "smoke": "bun run smoke",
+            "test": "bun run test",
+            "tsc": "bun run tsc:check"
+        },
+        "rules": [ "Example rule: one rule per item. (Ruling: <where it was decided>)" ]
+    }
+}

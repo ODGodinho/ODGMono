@@ -1,0 +1,18 @@
+{
+    "$schema": "https://json.schemastore.org/tsconfig",
+    "extends": "../packages/tsconfig/tsconfig.node.json",
+    "compilerOptions": {
+        "declaration": false,
+        "declarationMap": false,
+        "emitDecoratorMetadata": false,
+        "erasableSyntaxOnly": true,
+        "experimentalDecorators": false,
+        "incremental": false,
+        "lib": [ "ESNext" ],
+        "noEmit": true,
+        "sourceMap": false,
+        "typeRoots": [ "../packages/tsconfig/node_modules/@types" ],
+        "verbatimModuleSyntax": true
+    },
+    "include": [ "*/scripts/**/*.mts" ]
+}

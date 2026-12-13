@@ -1,28 +1,50 @@
 #!/usr/bin/env bash
-# review-check.sh [--apply] < saida-da-revisao.md
+# review-check.sh [--apply] [--root <projeto>] [--card <arquivos>] < saida-da-revisao.md
 #
 # Valida a seção "GitLab Comments" contra o formato de references/review.md.
-# Imprime uma linha por reprovação e sai 1; sem reprovação, sai 0.
+# Imprime uma linha por reprovação e sai 1; sem reprovação, sai 0. Com --apply, imprime por último um recibo
+# (💡 com código, eslint e tsc rodados ou não, e por quê) e sai 3 quando há 💡 com código e nem eslint nem tsc rodaram.
 # Os nomes citáveis vêm, em tempo de execução, do checklist.md (negrito no
 # início de um item de lista, sem o parêntese final) ou do .md que uma fonte da
 # citação aponta: referência da skill, AGENTS.md ou doc de pacote (título, ou
 # negrito no início de item ou parágrafo). Agent Found não aponta .md.
 #
+# --root <projeto>: roda como se fosse a partir dessa pasta (sem `cd` antes do comando).
+# --card <arquivos> ou REVIEW_CARD=<arquivo>[:<arquivo>...]: arquivos do card que ficam fora do repo
+# (o card, o refinamento, o contrato). Uma fonte `<nome>:LINHA` cujo nome é o de um deles precisa apontar
+# uma linha que existe nele;
+# um achado sobre critério ou decisão cita `(Card fulfillment | card.md:LINHA)`.
+#
 # --apply: com o formato aprovado, aplica cada bloco ```suggestion e cada bloco
 # ```diff (💡 de vários arquivos) numa cópia temporária do working tree e roda o eslint e o tsc do projeto nela, uma vez
 # para todos os achados. Imprime só o que os 💡 introduzem (diferença contra a
 # mesma cópia antes de aplicar). O working tree, o índice e as refs não mudam.
+# REVIEW_LINKS=<arquivo> (gravado pelo review-task.sh): `nome<TAB>caminho` de pacotes da mesma tarefa; o tsc da
+# cópia resolve esses pacotes para o checkout deles, por `paths` num tsconfig temporário.
 set -uo pipefail
 
 APPLY=0
-case "${1:-}" in
-    --apply) APPLY=1 ;;
-    "") ;;
-    *)
-        printf 'uso: review-check.sh [--apply] < output.md\n' >&2
-        exit 2
-        ;;
-esac
+USAGE='uso: review-check.sh [--apply] [--root <projeto>] [--card <arquivo>[:<arquivo>...]] < output.md'
+while (( $# > 0 )); do
+    case "$1" in
+        --apply) APPLY=1 ;;
+        --root)
+            [[ -n "${2:-}" ]] || { printf '%s\n' "$USAGE" >&2; exit 2; }
+            cd "$2" || exit 2
+            shift
+            ;;
+        --card)
+            [[ -n "${2:-}" ]] || { printf '%s\n' "$USAGE" >&2; exit 2; }
+            REVIEW_CARD="$2"
+            shift
+            ;;
+        *)
+            printf '%s\n' "$USAGE" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
 
 SKILL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_ROOT="$(git rev-parse --show-toplevel 2> /dev/null || pwd)"
@@ -89,6 +111,25 @@ cited_doc() {
     printf '%s' "$PROJECT_ROOT/$file"
 }
 
+# Fonte que aponta um arquivo de REVIEW_CARD: confere que a linha existe. Sai 1 quando a fonte não é de lá.
+check_card_source() {
+    local where="$1" file="$2" line="$3" card total
+    [[ -n "${REVIEW_CARD:-}" ]] || return 1
+    local -a cards=()
+    IFS=':' read -ra cards <<< "$REVIEW_CARD"
+    for card in "${cards[@]}"; do
+        [[ "$(basename -- "$card")" == "$(basename -- "$file")" ]] || continue
+        if [[ ! -f "$card" ]]; then
+            fail "$where: REVIEW_CARD aponta $card, que não existe"
+            return 0
+        fi
+        total="$(awk 'END { print NR }' "$card")"
+        (( line >= 1 && line <= total )) || fail "$where: $file:$line fora do arquivo ($total linhas)"
+        return 0
+    done
+    return 1
+}
+
 check_citation() {
     local where="$1" cite="$2"
     local name key rest src doc names docs=""
@@ -100,7 +141,8 @@ check_citation() {
     IFS='|' read -ra sources <<< "$rest"
     for src in "${sources[@]+"${sources[@]}"}"; do
         src="$(trim "$src")"
-        [[ "$src" =~ ^([^[:space:]]+):[0-9]+(-[0-9]+)?$ ]] || continue
+        [[ "$src" =~ ^([^[:space:]]+):([0-9]+)(-[0-9]+)?$ ]] || continue
+        check_card_source "$where" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" && continue
         doc="$(cited_doc "${BASH_REMATCH[1]}")" && docs+="$doc"$'\n'
     done
 
@@ -156,18 +198,37 @@ check_block() {
 
 # Monta em $1/tree a árvore que a revisão viu (working tree, sem tocá-lo) e roda
 # a checagem dos blocos ```suggestion e ```diff nela.
+# 💡 com código que não pôde ser validado: sai 3 (recibo na saída); sem 💡 com código, nada a validar: 0.
+not_validated() {
+    if grep -qE '^[[:space:]]*```(suggestion|diff)' <<< "$SECTION"; then
+        printf 'review-check: 💡 NÃO VALIDADOS: %s\n' "$1"
+        return 3
+    fi
+    return 0
+}
+
 apply_suggestions() {
-    local tmp="$1" root snap
+    local tmp="$1" root snap runtime marker="" candidate lock
 
     if ! root="$(git rev-parse --show-toplevel 2>/dev/null)"; then
-        printf 'review-check: --apply fora de um repositório git; 💡 não validados\n' >&2
-        return 0
+        not_validated '--apply fora de um repositório git'
+        return
     fi
-    if ! command -v node > /dev/null \
+    runtime="$(command -v bun || command -v node || true)"
+    if [[ -z "$runtime" ]] \
         || [[ ! -e "$root/node_modules/.bin/eslint" && ! -e "$root/node_modules/.bin/tsc" ]]; then
-        printf 'review-check: --apply sem node ou sem node_modules/.bin (eslint, tsc); 💡 não validados\n' >&2
-        return 0
+        not_validated 'sem bun/node ou sem node_modules/.bin (eslint, tsc)'
+        return
     fi
+    for candidate in node_modules/.yarn-state.yml node_modules/.modules.yaml node_modules/.package-lock.json; do
+        [[ -e "$root/$candidate" ]] && { marker="$candidate"; break; }
+    done
+    for lock in yarn.lock pnpm-lock.yaml package-lock.json bun.lock; do
+        if [[ -n "$marker" && -f "$root/$lock" && "$root/$lock" -nt "$root/$marker" ]]; then
+            printf 'review-check: aviso: `%s` é mais novo que o último install; erro de base pode ser do ambiente\n' \
+                "$lock"
+        fi
+    done
 
     mkdir -p "$tmp/tree"
     printf '%s\n' "$SECTION" > "$tmp/section.md"
@@ -175,8 +236,8 @@ apply_suggestions() {
     # `stash create` grava um commit solto com o working tree; não muda refs, índice nem arquivos.
     snap="$(git -C "$root" stash create 2> /dev/null)"
     if ! git -C "$root" archive "${snap:-HEAD}" | tar -x -C "$tmp/tree"; then
-        printf 'review-check: não foi possível copiar a árvore revisada; 💡 não validados\n' >&2
-        return 0
+        not_validated 'não foi possível copiar a árvore revisada'
+        return
     fi
     (cd "$root" && git ls-files --others --exclude-standard -z) | while IFS= read -r -d '' file; do
         mkdir -p "$tmp/tree/$(dirname "$file")"
@@ -187,7 +248,7 @@ apply_suggestions() {
         ln -s "$root/${modules#./}" "$tmp/tree/${modules#./}"
     done
 
-    node - "$tmp" << 'JS'
+    "$runtime" - "$tmp" << 'JS'
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync, spawnSync } = require("node:child_process");
@@ -196,6 +257,9 @@ const tmp = process.argv[2];
 const tree = fs.realpathSync(path.join(tmp, "tree"));
 const section = fs.readFileSync(path.join(tmp, "section.md"), "utf8").split("\n");
 const problems = [];
+/* Ambiente (eslint/tsc que não rodou, REVIEW_LINKS ignorado): não é reprovação do output. Vai para a saída uma vez
+   e decide só o exit 3 (nada rodou); o exit 1 fica para o que os 💡 introduzem ou não aplicam. */
+const notes = new Set();
 
 /* 1. Each ```suggestion and ```diff block, with the `path:LINE` anchor of the finding that holds it. */
 const suggestions = [];
@@ -298,11 +362,15 @@ const bin = (name) => {
     const file = path.join(tree, "node_modules", ".bin", name);
     return fs.existsSync(file) ? file : null;
 };
+// Sob o Bun, eslint e tsc rodam pelo `bun x --bun`, que dispensa o Node instalado.
+const isBun = process.versions.bun !== undefined;
 const run = (command, args) => {
     try {
         const options = { cwd: tree, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] };
+        const program = isBun ? process.execPath : command;
+        const programArgs = isBun ? ["x", "--bun", "--no-install", path.basename(command), ...args] : args;
 
-        return { out: execFileSync(command, args, options), failed: false };
+        return { out: execFileSync(program, programArgs, options), failed: false };
     } catch (error) {
         const detail = String(error.stderr ?? error.message).split("\n")[0];
 
@@ -325,13 +393,61 @@ const lint = () => {
         })));
     } catch {
         const reason = result.detail ?? "saída inválida";
-        problems.push(`review-check: o eslint não rodou (${reason}); 💡 sem checagem de lint`);
+        notes.add(`review-check: o eslint não rodou (${reason}); 💡 sem checagem de lint`);
         return null;
     }
 };
+/* REVIEW_LINKS: `nome<TAB>caminho` por linha (review-task.sh, lib da mesma tarefa). O tsc resolve esses pacotes
+   para o checkout da lib por `paths`, num tsconfig temporário da cópia; node_modules não muda. */
+const links = process.env.REVIEW_LINKS && fs.existsSync(process.env.REVIEW_LINKS)
+    ? fs.readFileSync(process.env.REVIEW_LINKS, "utf8").split("\n")
+        .filter(Boolean)
+        .map((line) => line.split("\t"))
+    : [];
+if (process.env.REVIEW_LINKS && !fs.existsSync(process.env.REVIEW_LINKS)) {
+    notes.add(`review-check: REVIEW_LINKS=${process.env.REVIEW_LINKS} não existe`
+        + ` a partir de ${process.cwd()}; ignorado`);
+}
+let projectFile = null;
+let linked = 0;
+const project = () => {
+    if (projectFile) return projectFile;
+    projectFile = "tsconfig.json";
+    if (links.length === 0) return projectFile;
+    try {
+        /* Uma entrada de `paths` vale a partir do baseUrl ou do tsconfig que a declara; copiada crua para um tsconfig
+           na raiz, a de um `extends` em outra pasta mudaria de base e o alias deixaria de resolver. Vai absoluta. */
+        const ts = require(require.resolve("typescript", { paths: [tree] }));
+        const host = { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} };
+        const parsed = ts.getParsedCommandLineOfConfigFile(path.join(tree, "tsconfig.json"), {}, host);
+        if (!parsed) throw new Error("tsconfig.json ilegível");
+        const base = parsed.options.baseUrl ?? parsed.options.pathsBasePath ?? tree;
+        const paths = Object.fromEntries(Object.entries(parsed.options.paths ?? {})
+            .map(([key, list]) => [key, list.map((entry) => path.resolve(base, entry))]));
+        for (const [name, dir] of links) {
+            paths[name] = [dir];
+            paths[`${name}/*`] = [`${dir}/*`];
+        }
+        const config = { extends: "./tsconfig.json", compilerOptions: { paths } };
+        fs.writeFileSync(path.join(tree, "tsconfig.review.json"), JSON.stringify(config));
+        projectFile = "tsconfig.review.json";
+        linked = links.length;
+    } catch {
+        notes.add("review-check: REVIEW_LINKS ignorado (o typescript do projeto não leu o tsconfig.json);"
+            + " tsc contra a versão instalada");
+    }
+
+    return projectFile;
+};
+let tscFailed = null;
 const typecheck = () => {
     if (!tsc) return [];
-    const result = run(tsc, ["--noEmit", "--pretty", "false", "-p", "tsconfig.json"]);
+    const result = run(tsc, ["--noEmit", "--pretty", "false", "-p", project()]);
+    if (result.failed) {
+        tscFailed = result.detail ?? "sem saída";
+        notes.add(`review-check: o tsc não rodou (${tscFailed}); 💡 sem checagem de tipos`);
+        return null;
+    }
     return result.out.split("\n").flatMap((text) => {
         const match = /^(.+?)\((\d+),\d+\): error (TS\d+): (.*)$/.exec(text);
         if (!match) return [];
@@ -399,8 +515,23 @@ for (const item of [...introduced(lintBefore, lintAfter), ...introduced(tscBefor
     problems.push(`💡 \`${where}\` — ${item.key} (linha ${item.line} depois de aplicar)`);
 }
 
-for (const problem of problems) console.log(problem);
-process.exit(problems.length > 0 ? 1 : 0);
+for (const problem of [...notes, ...problems]) console.log(problem);
+const lintRan = Boolean(eslint) && lintBefore !== null && lintAfter !== null && existing().length > 0;
+const tscRan = Boolean(tsc) && tscBefore !== null && tscAfter !== null;
+const lintWhy = eslint ? (lintBefore === null || lintAfter === null ? "falhou" : "nenhum arquivo existente nos 💡")
+    : "sem node_modules/.bin/eslint";
+const tscWhy = tscFailed ? "falhou"
+    : !fs.existsSync(path.join(tree, "tsconfig.json")) ? "sem tsconfig.json"
+    : !touchesTypeScript ? "nenhum arquivo TypeScript nos 💡"
+    : "sem node_modules/.bin/tsc";
+const receipt = [
+    lintRan ? `eslint em ${existing().length} arquivo(s)` : `eslint NÃO rodou (${lintWhy})`,
+    tscRan ? `tsc${linked > 0 ? ` com ${linked} pacote(s) da tarefa via REVIEW_LINKS` : ""}`
+        : `tsc NÃO rodou (${tscWhy})`,
+];
+console.log(`review-check: ${suggestions.length + patches.length} 💡 com código; ${receipt.join("; ")}`);
+if (problems.length > 0) process.exit(1);
+process.exit(lintRan || tscRan ? 0 : 3);
 JS
 }
 

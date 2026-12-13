@@ -39,12 +39,10 @@ $$PM odg make:middleware <Name>                                # API: Middleware
 - `make:route <feature> --service` is the whole feature in one command; the procedure is named by method (GET `show`, POST `store`, PUT/PATCH `update`, DELETE `destroy`). The HTTP path stays in the route file; move it to `src/Http/paths.ts` only when a second file needs it.
 - `make:middleware` does **not** edit `HttpServer.create()`: the position in the array is the composer's decision (above `ErrorBoundaryMiddleware` it sees every response, errors included; below it, only what reaches the transports). The command prints the line and the criterion — add it by hand.
 
-## Known Local Limitation
+## One `make:page` per step
 
-Current local contract exposes and forwards --path, --selectorPath, --eventPath, and --handlerPath from make:page into the nested generators. Prefer a single make:page command with explicit path flags when the whole step belongs together.
+`make:page` takes `--path`, `--selectorPath`, `--listenersPath` and `--handlerPath` for the artifacts it generates alongside the page, and `--event <Name>` needs its value. Registration (enums, interfaces, barrels) is on by default, so `--register` is not needed; `--register=false` or `--no-register` turns it off. Prefer one `make:page` command with explicit path flags when the whole step belongs together; fall back to separate commands only when one artifact is generated on its own.
 
-Only fall back to separate commands with -p when a real runtime failure is reproduced in the local installed version or when one artifact needs to be generated independently from the rest of the step.
-
-Example for this repo:
-
-- $$PM odg make:page Search --path src/Pages/Google --selectors --selectorPath src/Selectors/Google --event --listeners --listenersPath src/app/Listeners/Search --register
+```bash
+$$PM odg make:page Search --path src/Pages/Google --selectors --selectorPath src/Selectors/Google --event Search --listeners --listenersPath src/app/Listeners/Search
+```

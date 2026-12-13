@@ -35,6 +35,7 @@ this.searchResponse = this.page.waitForResponse(this.$s.requests.searchResult)
 await this.page.locator(this.$s.buttons.search).click();
 ```
 
+- Chained waits: an event that can only happen after a response the code has already awaited (the request the next screen sends once that response arrives) may be armed right after that `await`, before anything else runs; arming both before the action and awaiting them in order is also right. Armed after the action but before that `await`, it still races.
 - On a retry, arm again before the `reload()` or `goto()` that repeats the event. The previous promise is settled, or bound to a page that is gone.
 - The wait's timeout covers everything between arming and the event, navigation included. A timeout sized for the response alone fails when the navigation before it is slow.
 
@@ -80,6 +81,14 @@ For `page.route()` handlers:
 ## Browser state comes from the browser
 
 Cookies, storage and session are read from the browser context (`context.cookies()`, `storageState()`), never from infrastructure state that a toggle can switch off.
+
+## Code that runs in the browser
+
+A function the page runs from its source (`addInitScript`, `evaluate`, a script injected as text) loses its closure, imports and module constants.
+
+- Mark it `// @isolated`, so the lint rejects whatever it reads from outside; the block forms fail the docblock lint. The types it uses still live in `Interfaces/` and come in through `import type`: types vanish in the build.
+- Code joined into one line before injection carries no `//` comment: it would comment out the rest of the script.
+- A CDP session covers only the target it was opened on: a popup, an out-of-process iframe and a nested worker each need their own. A session opened from the context's `page` event arrives after that page's first commit, so what must hold from the first request (interception, emulation) goes through a context-level init script or `route`, or through a target attached paused.
 
 ## Input clearing on retry
 

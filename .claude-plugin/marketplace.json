@@ -1,0 +1,16 @@
+{
+    "name": "odg",
+    "description": "Claude Code plugins for projects built on the ODG packages.",
+    "owner": {
+        "name": "Dragons Gamers"
+    },
+    "plugins": [
+        {
+            "name": "odg-team",
+            "description": "Agent team that takes a tracker card from refinement to a lead-ready merge request.",
+            "source": "./plugins/odg-team",
+            "category": "development",
+            "homepage": "https://github.com/ODGodinho/ODGMono/tree/main/plugins/odg-team"
+        }
+    ]
+}

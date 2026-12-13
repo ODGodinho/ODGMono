@@ -1,7 +1,7 @@
 {
     "name": "@odg/tsconfig",
     "version": "1.1.0",
-    "description": "Only tsconfig file",
+    "description": "Shared ODG configuration: tsconfig files and the odg.json schema",
     "scripts": {
         "tsc:check": "tsc --noEmit -p tsconfig.typecheck.json"
     },
@@ -22,6 +22,7 @@
     "files": [
         "./tsconfig.json",
         "./tsconfig.node.json",
+        "./odg.schema.json",
         "./README.md"
     ],
     "devDependencies": {

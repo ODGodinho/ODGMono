@@ -1,6 +1,6 @@
 ## Chemical-X Exceptions - Reference Guide
 
-Referência completa de todas as exceções públicas. Todas estendem `Exception` de `@odg/exception`.
+Full reference of every public exception. All extend `Exception` from `@odg/exception`.
 
 ```typescript
 import {
@@ -22,17 +22,17 @@ import {
 
 | | |
 |---|---|
-| **Trigger** | Falha em operação do browser em runtime (crash, perda de conexão, operação inválida) |
-| **Quando** | Interações com Page/Browser via Crawler API (click, type, goto, etc.) |
+| **Trigger** | Browser operation failure at runtime (crash, lost connection, invalid operation) |
+| **When** | Never thrown by chemical-x itself: `Browser`/`Context`/`Page` delegate to the engine without wrapping, so a failed click, type or goto propagates the driver's own error. Exported for the consumer to throw or return (e.g. from `waitForHandler()`) |
 | **Extends** | `Exception` (`@odg/exception`) |
-| **Handling** | Catch e retry (via `@attemptableFlow`) ou fallback |
+| **Handling** | Catch and retry (via `@attemptableFlow`) or fallback |
 
 ```typescript
 try {
     await page.execute();
 } catch (exception) {
     if (exception instanceof BrowserException) {
-        // Browser crashed ou conexão perdida — retry ou fallback
+        // Browser crashed or connection lost — retry or fallback
     }
 }
 ```
@@ -43,17 +43,17 @@ try {
 
 | | |
 |---|---|
-| **Trigger** | Falha ao criar/inicializar instância do browser |
-| **Quando** | `BrowserManager.newBrowser()` ou `BrowserManager.newPersistentContext()` |
+| **Trigger** | Failure to create/initialize a browser instance |
+| **When** | Never thrown by chemical-x itself: `BrowserManager.newBrowser()` and `BrowserManager.newPersistentContext()` propagate the factory's error as is. Exported for the consumer to signal init failures |
 | **Extends** | `BrowserException` |
-| **Handling** | Verificar setup do driver (Puppeteer/Playwright instalado?), retry init |
+| **Handling** | Check the driver setup (Puppeteer/Playwright installed?), retry init |
 
 ```typescript
 try {
     const browser = await manager.newBrowser(() => puppeteer.launch());
 } catch (exception) {
     if (exception instanceof BrowserInstanceException) {
-        // Driver não encontrado ou falha ao iniciar — verificar instalação
+        // Driver not found or failed to start — check the installation
     }
 }
 ```
@@ -64,18 +64,19 @@ try {
 
 | | |
 |---|---|
-| **Trigger** | Todas as tentativas de `retry()` esgotadas sem sucesso |
-| **Quando** | `retry()` completa todos os `times` sem callback suceder |
+| **Trigger** | `retry()` received a `times` that is not a number (or `NaN`): `RetryException("Attempt is not a number")` — the only site that throws it |
+| **When** | `retry({ times: undefined, ... })`, or an `attempt()` that does not return a number. **Not** thrown when attempts run out: then the last exception propagates (the same instance if it is an `Exception`, an `UnknownException` wrapper otherwise) |
 | **Extends** | `Exception` (`@odg/exception`) |
-| **Handling** | Fallback final ou propagar erro ao chamador |
+| **Handling** | Fix `times`/`attempt()`; on exhaustion, handle the domain exception instead |
 
 ```typescript
 try {
     await retry({ times: 3, callback: async () => { /* ... */ } });
 } catch (exception) {
     if (exception instanceof RetryException) {
-        // Todas tentativas falharam — aplicar fallback ou logar erro final
+        // `times` was not a number — programming error
     }
+    // Attempts exhausted: `exception` is the last error thrown by the callback
 }
 ```
 
@@ -85,10 +86,10 @@ try {
 
 | | |
 |---|---|
-| **Trigger** | Operação excede o limite de tempo definido em `timeout()` |
-| **Quando** | `timeout({ timeout: ms, callback })` quando callback não completa a tempo |
+| **Trigger** | The operation exceeds the time limit set in `timeout()` |
+| **When** | `timeout({ timeout: ms, callback })` when the callback does not complete in time |
 | **Extends** | `Exception` (`@odg/exception`) |
-| **Handling** | Catch e tratar timeout; ajustar limite se operação legitimamente lenta |
+| **Handling** | Catch and handle the timeout; raise the limit if the operation is legitimately slow |
 
 ```typescript
 try {
@@ -99,7 +100,7 @@ try {
     });
 } catch (exception) {
     if (exception instanceof TimeoutException) {
-        // Operação "loadPage" excedeu 5000ms — retry ou aumentar limite
+        // Operation "loadPage" exceeded 5000ms — retry or raise the limit
     }
 }
 ```
@@ -110,18 +111,18 @@ try {
 
 | | |
 |---|---|
-| **Trigger** | Parâmetros inválidos passados para API |
-| **Quando** | `retry({ times: -1 })`, timeout negativo, argumento obrigatório ausente |
+| **Trigger** | Invalid arguments passed to the API |
+| **When** | `timeout()` without a numeric `timeout` (`"Timeout is not a number"`); `Arr.random()` on an empty array or with `length` outside `1..array length`; `UserAgent` with a version without leading digits or invalid `languages`. `retry({ times: 0 })` does **not** throw it: it runs a single attempt |
 | **Extends** | `Exception` (`@odg/exception`) |
-| **Handling** | Validar inputs antes de chamar API; este é um erro de programação |
+| **Handling** | Validate inputs before calling the API; this is a programming error |
 
 ```typescript
-// Este erro indica bug no código do consumidor:
+// This error means a bug in the consumer code:
 try {
-    await retry({ times: 0, callback: async () => {} });
+    await timeout({ callback: async () => {} });
 } catch (exception) {
     if (exception instanceof InvalidArgumentException) {
-        // Corrigir: times deve ser >= 1
+        // Fix: pass a numeric `timeout`
     }
 }
 ```
@@ -132,17 +133,17 @@ try {
 
 | | |
 |---|---|
-| **Trigger** | `Str.money()` não encontra valor monetário na string |
-| **Quando** | `new Str("texto sem valor").money()` |
+| **Trigger** | `Str.money()` finds no money value in the string |
+| **When** | `new Str("text without a value").money()` |
 | **Extends** | `Exception` (`@odg/exception`) |
-| **Handling** | Verificar formato da string antes; usar try-catch ou validar conteúdo |
+| **Handling** | Check the string format first; use try-catch or validate the content |
 
 ```typescript
 try {
     const value = new Str(rawText).money();
 } catch (exception) {
     if (exception instanceof MoneyNotFoundException) {
-        // String não contém valor monetário reconhecível
+        // The string holds no recognizable money value
     }
 }
 ```
@@ -153,17 +154,17 @@ try {
 
 | | |
 |---|---|
-| **Trigger** | `Str.money()` encontra múltiplos valores monetários na string |
-| **Quando** | `new Str("R$ 10,00 e R$ 20,00").money()` — use `moneys()` |
+| **Trigger** | `Str.money()` finds several money values in the string |
+| **When** | `new Str("R$ 10,00 e R$ 20,00").money()` — use `moneys()` |
 | **Extends** | `Exception` (`@odg/exception`) |
-| **Handling** | Usar `Str.moneys()` para extrair todos os valores; `money()` espera exatamente um |
+| **Handling** | Use `Str.moneys()` to extract every value; `money()` expects exactly one |
 
 ```typescript
 try {
     const value = new Str("R$ 10,00 e R$ 20,00").money();
 } catch (exception) {
     if (exception instanceof MoneyMultipleResultException) {
-        // Múltiplos valores encontrados — usar moneys() em vez de money()
+        // Several values found — use moneys() instead of money()
         const values = new Str("R$ 10,00 e R$ 20,00").moneys();
     }
 }
@@ -173,27 +174,27 @@ try {
 
 ### Handler Exception/Solution Contract
 
-`BaseHandler.waitForHandler()` retorna `HandlerFunction`:
+`BaseHandler.waitForHandler()` returns a `HandlerFunction`:
 
 ```typescript
 type HandlerSolutionType = Exception | Exclude<RetryAction, RetryAction.Default | RetryAction.Throw>;
 type HandlerFunction = Exception | (() => Promise<HandlerSolutionType>);
 ```
 
-**Contrato:**
+**Contract:**
 
-1. Handler **deve** retornar `Exception` (falha) ou `() => Promise<HandlerSolutionType>` (solução)
-2. Handler **nunca** falha silenciosamente (retornar `void`/`undefined` não permitido)
-3. Solution function retorna:
-   - `RetryAction.Resolve` — sucesso (via `successSolution()`)
-   - `RetryAction.Retry` — retentar
-   - `Exception` — falha específica detectada na validação
+1. The handler **must** return an `Exception` (failure) or `() => Promise<HandlerSolutionType>` (solution)
+2. The handler **never** fails silently (returning `void`/`undefined` is not allowed)
+3. The solution function returns:
+   - `RetryAction.Resolve` — success (via `successSolution()`)
+   - `RetryAction.Retry` — retry
+   - `Exception` — specific failure detected during validation
 
-**Exemplo — Handler com contrato completo:**
+**Example — Handler with the full contract:**
 
 ```typescript
 async waitForHandler(): Promise<HandlerFunction> {
-    // Espera seletores e decide
+    // Wait for the selectors and decide
     const errorVisible = await this.page!.$(this.$$s.error);
     if (errorVisible) {
         return new BrowserException("Login failed: error message visible");
@@ -204,9 +205,9 @@ async waitForHandler(): Promise<HandlerFunction> {
         return async () => this.successSolution(); // RetryAction.Resolve
     }
 
-    // Estado intermediário — retentar
+    // Intermediate state — retry
     return async () => RetryAction.Retry;
 }
 ```
 
-See also: `tests/vitest/Exceptions/` e `tests/vitest/Handlers/` para exemplos de teste.
+See also: `tests/vitest/Exceptions/` and `tests/vitest/Handlers/` (package repo only, not shipped) for test examples.

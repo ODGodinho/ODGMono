@@ -2,31 +2,31 @@
 
 ## 🎯 Purpose
 
-- Implementação `LoggerInterface` (`@odg/log`) que envia logs GELF para Graylog via `gelf-pro`.
-- Opções de conexão (`GraylogOptionsInterface`) e logger concreto `GraylogLogger`.
-- Erros de domínio do pacote: `GraylogException` (estende `@odg/exception`).
+- `LoggerInterface` implementation (`@odg/log`) that sends GELF logs to Graylog via `gelf-pro`.
+- Connection options (`GraylogOptionsInterface`) and the concrete logger `GraylogLogger`.
+- Package domain error: `GraylogException` (extends `@odg/exception`).
 
 ## 📜 Contracts
 
-- `GraylogOptionsInterface`: `host` obrigatório; `port?` (padrão documentado na interface: 12201); `timeout?` (ms); `protocol?` `"udp4" | "udp6"`; `flatDepthLevel?` (profundidade do achatamento de campos, padrão 3 na implementação).
-- `GraylogLogger`: `constructor(options: GraylogOptionsInterface)`; `init(): Promise<void>` configura `gelf-pro` e carrega o pacote `flat` (import dinâmico).
-- `log(level, message, context?)` implementado com `message` tipado como `JSONLoggerString` (`@odg/json-log`); demais níveis vêm de `AbstractLogger` e delegam para `log`.
-- `GraylogException`: subclasse de `Exception` sem campos extras.
+- `GraylogOptionsInterface`: `host` required; `port?` (default documented in the interface: 12201); `timeout?` (ms); `protocol?` `"udp4" | "udp6"`; `flatDepthLevel?` (field flattening depth, default 3 in the implementation).
+- `GraylogLogger`: `constructor(options: GraylogOptionsInterface)`; `init(): Promise<void>` configures `gelf-pro`.
+- `log(level, message, context?)` is implemented with `message` typed as `JSONLoggerString` (`@odg/json-log`); the other levels come from `AbstractLogger` and delegate to `log`.
+- `GraylogException`: `Exception` subclass with no extra fields.
 
 ## 🚦 Rules (Usage)
 
-- Chamar `await init()` antes de qualquer método de log; caso contrário o envio não ocorre.
-- Preencher `host` (e ajustar `port`/`protocol` se o servidor não usar UDP padrão).
-- Mensagens estruturadas devem ser compatíveis com o modelo esperado por `JSONLoggerString` ao usar `log` diretamente.
-- `flatDepthLevel` limita aninhamento ao achatar o payload enviado ao Graylog.
+- Call `await init()` before any log method; otherwise nothing is sent.
+- Set `host` (and adjust `port`/`protocol` if the server does not use default UDP).
+- When calling `log` directly, structured messages must match the model `JSONLoggerString` expects.
+- `flatDepthLevel` limits nesting when flattening the payload sent to Graylog.
 
 ## 💥 Exceptions
 
-- `throw new GraylogException("Graylog init not executed")` se `log`/`emergency`/… forem chamados sem `init` concluído — tratar como pré-condição violada (fluxo de inicialização).
-- A promessa retornada por `log` (e pelos métodos herdados) pode **rejeitar** com instância de `Exception` (`Exception.parse` no erro do GELF) quando o callback de envio recebe erro — tratar como falha de rede/servidor ou configuração.
+- `throw new GraylogException("Graylog init not executed")` if `log`/`emergency`/… are called before `init` finished — treat it as a violated precondition (startup flow).
+- The promise returned by `log` (and the inherited methods) may **reject** with an `Exception` instance (`Exception.parse` on the GELF error) when the send callback gets an error — treat it as a network/server or configuration failure.
 
 ## ⚠️ Integration Pitfalls
 
-- `init` faz `import("flat")` assíncrono: em ambientes restritos (bundlers, workers), garantir resolução do módulo `flat`.
-- Campos `createdAt` e `message` do objeto de log são removidos antes do achatamento enviado ao GELF.
-- Título do GELF deriva de `exception.message`, `request.url` ou `util.format(message.message)` — depende da forma do `JSONLoggerString`.
+- `flat` is a static import, loaded with the module (not in `init`): in restricted environments (bundlers, workers), make sure the `flat` module resolves.
+- The log object's `createdAt` and `message` fields are removed before the flattened payload is sent to GELF.
+- The GELF title comes from `exception.message`, `request.url` or `util.format(message.message)` — depends on the shape of the `JSONLoggerString`.

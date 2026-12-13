@@ -60,7 +60,7 @@
 
 ## 📗 Libraries
 
-- [Node.js 16](https://nodejs.org/?n=dragonsgamers)
+- [Node.js 26+](https://nodejs.org/?n=dragonsgamers) or [Bun](https://bun.sh)
 - [Typescript](https://www.typescriptlang.org/?n=dragonsgamers)
 - [Eslint](https://eslint.org/?n=dragonsgamers)
 - [ODG-Linter-JS](https://github.com/ODGodinho/ODG-Linter-Js?n=dragonsgamers)
@@ -69,7 +69,7 @@
 
 ## 📁 Dependencies
 
-- [Node.js](https://nodejs.org) 16 or later
+- [Node.js](https://nodejs.org) 26 or later, or [Bun](https://bun.sh) (the `/portable` entry also runs outside Node)
 - [Yarn](https://yarnpkg.com/) Optional/Recommended
 - [ODG TsConfig](https://github.com/ODGodinho/tsconfig) Last Version
 

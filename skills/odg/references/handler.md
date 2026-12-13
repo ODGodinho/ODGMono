@@ -77,7 +77,7 @@ On a single screen, something *may or may not* appear, such as an alert modal or
 
 ### **WHEN** writing a `*Solution()` that cannot recover and needs to trigger a retry
 
-- You **MAY** dispatch the page event again, but then **MUST** throw instead of returning `RetryAction.Retry` — `Retry` bypasses the `@attemptableFlow` counter and loops forever; the throw goes through `retrying()` (anti-loop example below).
+- You **MAY** dispatch the page event again, but then **MUST** throw instead of returning `RetryAction.Retry` — `Retry` restarts the handler's own `retry()` loop with a fresh count (a handler never takes `@attemptableFlow`: `BaseHandler.execute()` already retries) and loops forever; the throw counts against `attempt()` and goes through `retrying()` (anti-loop example below).
 - All solution functions **MUST** have the suffix `*Solution`
 - **RECOMMENDED** derive solution name from the identify name: drop the `identify` prefix
   - `identifyLoginBlocked` → `loginBlockedSolution`
@@ -120,7 +120,7 @@ public async waitForHandler(): Promise<HandlerFunction> {
 public async captchaBlockSolution(): Promise<HandlerSolutionType> {
     await this.bus.dispatch(EventName.LoginPageEvent, { page: this.page });
     throw new Exception("Captcha detected, re-dispatching login page");
-    // Framework calls retrying(), which checks the @attemptableFlow counter safely
+    // BaseHandler calls retrying() and counts the attempt against attempt()
 }
 ```
 

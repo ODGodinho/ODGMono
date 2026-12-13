@@ -334,7 +334,7 @@ export default class MakeFile {
     }
 
     /**
-     * Service of an ODG API: enum → ContainerInterface → barrel → class, plus its unit test.
+     * Service of an ODG API: the class and its unit test, then enum → ContainerInterface → barrel.
      *
      * @param {string} serviceName Base name, without the `Service` suffix
      * @param {MakeServiceOptions} options Paths and scope

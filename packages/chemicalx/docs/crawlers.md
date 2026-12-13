@@ -1,6 +1,6 @@
 ## Chemical-X Crawler API - Pages, Handlers, BrowserManager
 
-Arquitetura para automação web com abstração sobre Puppeteer/Playwright. Requer driver de browser instalado separadamente.
+Web automation architecture over Puppeteer/Playwright. Requires a browser driver installed separately.
 
 ```typescript
 import { BrowserManager, BasePage, BaseHandler, Browser, Context, Page, Container } from "@odg/chemical-x";
@@ -10,16 +10,16 @@ import { BrowserManager, BasePage, BaseHandler, Browser, Context, Page, Containe
 
 ### BrowserManager
 
-Orquestrador central que cria instâncias de Browser e Context via factories injetadas pelo consumidor.
+Central orchestrator that creates Browser and Context instances through factories injected by the consumer.
 
-**Assinatura:**
+**Signature:**
 
 ```typescript
 class BrowserManager<BrowserClassEngine, ContextClassEngine, PageClassEngine> {
     constructor(
         $newBrowser: CreateBrowserFactoryType<BrowserClassEngine, ContextClassEngine, PageClassEngine>,
         $newContext: CreateContextFactoryType<ContextClassEngine, PageClassEngine>,
-        $newPage: CreatePageFactoryType<PageClassEngine>,
+        $newPage: CreatePageFactoryType<ContextChemicalXInterface<ContextClassEngine>, PageClassEngine>,
     )
 
     async newBrowser(
@@ -32,25 +32,25 @@ class BrowserManager<BrowserClassEngine, ContextClassEngine, PageClassEngine> {
 }
 ```
 
-**Responsabilidades:**
+**Responsibilities:**
 
-- Cria instâncias de `Browser` via `newBrowser()` — recebe factory que retorna engine do browser
-- Cria contextos persistentes via `newPersistentContext()` — recebe factory que retorna engine do contexto
-- **Não auto-seleciona driver**: consumer configura Puppeteer ou Playwright via factory injetada
-- Retorna objetos que combinam interface Chemical-X com o engine nativo (via `@getterAccess` proxy)
+- Creates `Browser` instances via `newBrowser()` — takes a factory that returns the browser engine
+- Creates persistent contexts via `newPersistentContext()` — takes a factory that returns the context engine
+- **Does not auto-select the driver**: the consumer sets Puppeteer or Playwright through the injected factory
+- Returns objects that combine the Chemical-X interface with the native engine (via the `@getterAccess` proxy)
 
 **Lifecycle:**
 
-1. Consumer instancia `BrowserManager` com factories (normalmente via Container/DI)
-2. `newBrowser(() => puppeteer.launch())` → retorna `Browser` com proxy sobre Puppeteer
-3. `browser.newContext(options?)` → retorna `Context` com proxy
-4. `context.newPage()` → retorna `Page` com proxy
+1. The consumer instantiates `BrowserManager` with the factories (usually via Container/DI)
+2. `newBrowser(() => puppeteer.launch())` → returns a `Browser` proxying Puppeteer
+3. `browser.newContext(options?)` → returns a proxied `Context`
+4. `context.newPage()` → returns a proxied `Page`
 
 ---
 
 ### Browser, Context, Page (Wrappers)
 
-Wrappers com `@getterAccess` que delegam acesso ao engine nativo de forma transparente.
+`@getterAccess` wrappers that delegate access to the native engine transparently.
 
 **Browser:**
 
@@ -95,13 +95,13 @@ class Page<ContextClassEngine, PageClassEngine>
 }
 ```
 
-Todos usam `@getterAccess` para delegar acessos de propriedade/método ao engine subjacente. Isso permite chamar métodos nativos do Puppeteer/Playwright diretamente no wrapper.
+All three use `@getterAccess` to delegate property/method access to the underlying engine: `__get` returns the wrapper's own member when it exists, otherwise the engine's (methods bound to the engine). This lets you call native Puppeteer/Playwright methods directly on the wrapper.
 
 ---
 
 ### Module augmentation (Playwright)
 
-O consumer declara `@types/ExtraBrowser.d.ts` estendendo **todos** os tipos nativos do driver — não só `Page`:
+The consumer declares `@types/ExtraBrowser.d.ts`, extending **every** native driver type — not only `Page`:
 
 ```typescript
 import type { Browser as BrowserBase, Context as ContextBase, Page as PageBase } from "../src/Browser";
@@ -114,40 +114,40 @@ declare module "playwright" {
 }
 ```
 
-**Por que os três níveis?** O `Page.context()` retorna `ContextChemicalXInterface & BrowserContext`. Se só `Page` for augmentado, o `BrowserContext` nativo não possui `$contextInstance` e o `tsc` quebra. Ao estender `BrowserContext` com a classe `Context` do consumer, o tipo nativo passa a incluir `$contextInstance`, `defaultPageOptions()`, etc.
+**Why all three levels?** `Page.context()` returns `ContextChemicalXInterface & BrowserContext`. If only `Page` is augmented, the native `BrowserContext` lacks `$contextInstance` and `tsc` breaks. Extending `BrowserContext` with the consumer's `Context` class makes the native type include `$contextInstance`, `defaultPageOptions()`, etc.
 
-**Regras:**
+**Rules:**
 
-- Use `declare module "playwright"` (não `playwright-core`)
-- Mantenha o arquivo em `@types/` com `typeRoots` no `tsconfig.json`
-- Classes consumer (`Browser`, `Context`, `Page`) ficam mínimas — só overrides como `defaultContextOptions()`
-- `PageClassEngine = Page` no `engine.ts` já carrega os métodos customizados no `BasePage`
+- Use `declare module "playwright"` (not `playwright-core`)
+- Keep the file in `@types/` with `typeRoots` in `tsconfig.json`
+- Consumer classes (`Browser`, `Context`, `Page`) stay minimal — only overrides such as `defaultContextOptions()`
+- `PageClassEngine = Page` in `engine.ts` already brings the custom methods into `BasePage`
 
-Referência: [Stanley-Crawler-Event](https://github.com/ODGodinho/Stanley-Crawler-Event) (`@types/ExtraBrowser.d.ts`).
+Reference: [Stanley-Crawler-Event](https://github.com/ODGodinho/Stanley-Crawler-Event) (`@types/ExtraBrowser.d.ts`).
 
 ---
 
 ### BasePage (Abstract)
 
-Define uma página por **intenção**, não por URL. Implementa `AttemptableInterface` com lifecycle hooks para retry via `@attemptableFlow`.
+Defines one page per **intent**, not per URL. Implements `AttemptableInterface`, with lifecycle hooks for retry via `@attemptableFlow`.
 
-**Assinatura:**
+**Signature:**
 
 ```typescript
 abstract class BasePage<PageClassEngine> implements PageInterface {
     currentAttempt: number = 0;
     page?: PageClassEngine;
 
-    abstract readonly $s?: SelectorType;                              // Seletor principal
-    abstract readonly $$s?: SelectorsMapType; // Mapa de seletores (folhas, bundles ou cascata)
+    abstract readonly $s?: SelectorType;  // This page's own selectors
+    abstract readonly $$s?: SelectorType; // Selector map (leaves, bundles or cascade)
 
     setPage(page: PageClassEngine): this;
 
-    // Obrigatórios (abstract)
-    abstract execute(): Promise<void>;    // Ação principal da página
-    abstract attempt(): Promise<number>;  // Retorna número de tentativas
+    // Required (abstract)
+    abstract execute(): Promise<void>;    // The page's main action
+    abstract attempt(): Promise<number>;  // Returns the number of attempts
 
-    // Hooks opcionais (lifecycle do @attemptableFlow)
+    // Optional hooks (@attemptableFlow lifecycle)
     success?(): Promise<void>;
     failure?(exception: Exception): Promise<void>;
     retrying?(exception: Exception, attempt: number): Promise<RetryAction>;
@@ -158,30 +158,30 @@ abstract class BasePage<PageClassEngine> implements PageInterface {
 
 **Page Intent Design:**
 
-> Pages agrupam por **INTENÇÃO**, não por URL. Uma mesma URL pode ter múltiplas Pages.
+> Pages are grouped by **INTENT**, not by URL. One URL can have several Pages.
 
-Exemplos:
-- `LoginPage` (intenção: autenticar) — URL: `/login`
-- `LoginVerificationPage` (intenção: verificar se login OK) — URL: `/login` ou `/dashboard`
-- `HomeContentPage` (intenção: extrair conteúdo) — URL: `/`
-- `HomeAdPage` (intenção: extrair anúncios) — URL: `/`
+Examples:
+- `LoginPage` (intent: authenticate) — URL: `/login`
+- `LoginVerificationPage` (intent: check the login worked) — URL: `/login` or `/dashboard`
+- `HomeContentPage` (intent: extract content) — URL: `/`
+- `HomeAdPage` (intent: extract ads) — URL: `/`
 
-**Lifecycle:**
+**Lifecycle** (with `@attemptableFlow`; full order in [attemptable-flow.md](./attemptable-flow.md)):
 
-1. `setPage(page)` — injeta instância da page do browser
-2. `execute()` — executa ação (navegar, preencher, clicar)
-3. Se falha → `retrying(exception, attempt)` decide retry ou não
-4. Se sucesso → `success()`
-5. Se falha final → `failure(exception)`
-6. Sempre → `finish(exception?)`
+1. `setPage(page)` — injects the browser page instance
+2. `execute()` — runs the action (navigate, fill, click)
+3. On failure → `retrying(exception, attempt)` decides whether to retry
+4. Always, first → `finish(exception?)`
+5. On success → `success()`
+6. On final failure → `failure(exception)` (or rethrow when `failure()` is not declared)
 
 ---
 
 ### BaseHandler (Abstract)
 
-Valida transições e resultados de páginas. **Handlers validam, não executam ações.**
+Validates page transitions and results. **Handlers validate, they do not perform actions.**
 
-**Assinatura:**
+**Signature:**
 
 ```typescript
 abstract class BaseHandler<PageClassEngine> implements HandlerInterface {
@@ -194,13 +194,13 @@ abstract class BaseHandler<PageClassEngine> implements HandlerInterface {
 
     // Concrete
     async execute(): Promise<void>;
-    async successSolution(): Promise<HandlerSolutionType>; // Retorna RetryAction.Resolve
+    async successSolution(): Promise<HandlerSolutionType>; // Returns RetryAction.Resolve
 
-    // Obrigatórios (abstract)
-    abstract waitForHandler(): Promise<HandlerFunction>;   // Retorna Exception ou solution function
+    // Required (abstract)
+    abstract waitForHandler(): Promise<HandlerFunction>;   // Returns an Exception or a solution function
     abstract attempt(): Promise<number>;
 
-    // Hooks opcionais
+    // Optional hooks
     success?(): Promise<void>;
     failure?(exception: Exception): Promise<void>;
     retrying?(exception: Exception, attempt: number): Promise<RetryAction>;
@@ -209,7 +209,9 @@ abstract class BaseHandler<PageClassEngine> implements HandlerInterface {
 }
 ```
 
-**Tipos de retorno de Handler:**
+`execute()` is concrete: it runs its own `retry()` loop over `waitForHandler()` and the solution, then the same hooks in the same order as `@attemptableFlow` (`finish()` first, then `success()` or `failure()`/rethrow). Do not add `@attemptableFlow` to a Handler: it would wrap that loop in a second one and run every hook twice.
+
+**Handler return types:**
 
 ```typescript
 type HandlerSolutionType = Exception | Exclude<RetryAction, RetryAction.Default | RetryAction.Throw>;
@@ -218,51 +220,52 @@ type HandlerFunction = Exception | (() => Promise<HandlerSolutionType>);
 
 **Handler Pattern:**
 
-> "Pages executam. Handlers validam. Handlers declaram Solution ou lançam Exception."
+> "Pages execute. Handlers validate. Handlers declare a Solution or an Exception."
 
-- `waitForHandler()` retorna `Exception` → falha detectada
-- `waitForHandler()` retorna `() => Promise<HandlerSolutionType>` → solução disponível
-- Solution pode ser: `RetryAction.Resolve` (sucesso), `RetryAction.Retry` (tentar novamente)
-- Handler **NUNCA** interage com a page diretamente
-- Handler **NUNCA** chama outras Pages para resolver problemas
-- Handler **NUNCA** falha silenciosamente
+- `waitForHandler()` returns an `Exception` → failure detected; no further retries
+- `waitForHandler()` returns `() => Promise<HandlerSolutionType>` → a solution is available
+- The solution may be: `RetryAction.Resolve` (success), `RetryAction.Retry` (try again: restarts the whole handler with a fresh `retry()` count and skips `retrying()`; `currentAttempt` is not reset and keeps counting across the restart)
+- A **thrown** exception goes through the normal retry (`retrying()`, `attempt()` count)
+- A Handler **NEVER** interacts with the page directly
+- A Handler **NEVER** calls other Pages to solve problems
+- A Handler **NEVER** fails silently
 
 ---
 
 ### Container / DI
 
-Chemical-X usa Inversify para DI. `@ODGDecorators.injectable(name)` registra metadata; consumer deve chamar `Container.loadModule()`.
+Chemical-X uses Inversify for DI. `@ODGDecorators.injectable(name)` registers metadata; the consumer must call `ODGDecorators.loadModule(container)`.
 
-**Regras:**
+**Rules:**
 
-1. `Container.loadModule()` **obrigatório** antes de executar qualquer Page/Handler registrado
-2. DI binding é **responsabilidade do consumidor** — Chemical-X não auto-wira
-3. `Container.getOptional(name)` retorna `undefined` se serviço não registrado (vs `get()` que lança)
-4. Puppeteer/Playwright deve ser injetado via Container ou passado ao `BrowserManager` constructor
+1. `ODGDecorators.loadModule(container)` is **required** before running any registered Page/Handler
+2. DI binding is the **consumer's responsibility** — Chemical-X does not auto-wire
+3. `Container.getOptional(name)` returns `undefined` when the service is not bound (`get()` throws)
+4. Puppeteer/Playwright must be injected via the Container or passed to the `BrowserManager` constructor
 
 ---
 
 ### Workflow Example
 
-Fluxo completo: login em site com tratamento de 2FA.
+Full flow: site login with 2FA handling.
 
 ```
-1. Create LoginPage (intent: autenticar)
-   → setPage(page) → execute() (navegar, preencher credenciais, clicar login)
+1. Create LoginPage (intent: authenticate)
+   → setPage(page) → execute() (navigate, fill credentials, click login)
 
-2. Create LoginHandler (intent: validar resultado do login)
+2. Create LoginHandler (intent: validate the login result)
    → setPage(page) → waitForHandler()
-   → Detecta 2FA required → return () => new TwoFaPage() as Solution
-   → Detecta login error → return new InvalidCredentialsException()
-   → Detecta sucesso → return successSolution() (RetryAction.Resolve)
+   → Detects 2FA required → return a solution function (it resolves to a HandlerSolutionType, never a Page)
+   → Detects login error → return new InvalidCredentialsException()
+   → Detects success → return successSolution() (RetryAction.Resolve)
 
-3. Se Solution = TwoFaPage:
-   → Create TwoFaPage (intent: resolver 2FA)
-   → setPage(page) → execute() (preencher código 2FA)
+3. If 2FA was required:
+   → Create TwoFaPage (intent: solve 2FA)
+   → setPage(page) → execute() (fill the 2FA code)
 
-4. Create DashboardHandler (intent: verificar que chegou no dashboard)
+4. Create DashboardHandler (intent: check the dashboard was reached)
    → setPage(page) → waitForHandler()
-   → Verifica URL/conteúdo → return successSolution()
+   → Checks URL/content → return successSolution()
 ```
 
-See also: `tests/vitest/Handlers/` e `tests/vitest/Pages/` para exemplos reais de implementação.
+See also: `tests/vitest/Handlers/` and `tests/vitest/Pages/` (package repo only, not shipped) for real implementation examples.

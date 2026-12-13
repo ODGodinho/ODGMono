@@ -1,0 +1,13 @@
+{
+    "name": "odg-team",
+    "version": "0.2.0",
+    "description": "Agent team that takes a task (tracker card, file or text) to a lead-ready merge request.",
+    "author": {
+        "name": "Dragons Gamers",
+        "url": "https://www.linkedin.com/in/victor-alves-odgodinho"
+    },
+    "homepage": "https://github.com/ODGodinho/ODGMono/tree/main/plugins/odg-team",
+    "repository": "https://github.com/ODGodinho/ODGMono",
+    "license": "MIT",
+    "keywords": [ "odg", "code-review", "tracker", "workflow", "agents" ]
+}

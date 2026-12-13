@@ -203,7 +203,7 @@ Data that crosses the process boundary, in either direction, goes through a zod 
   - The same holds for repairing a value: stripping the punctuation of a document number, prefixing a phone with an area or country code it came without, trimming or re-casing an identifier. The schema states the one accepted format and the sender delivers the value complete and correct; the receiver does not guess what was meant. *Coerce in the schema* above converts a type (a number sent as a string), it does not repair content.
   - Only the card task ask for a reduction or a repair ("read every phone of the user, send the first 2"). Then the reduction is one explicit line, and the schema still states the rest of the contract: what happens with 0 or 1 is part of it.
   - When the task does not say whether a minimum, a maximum or a field is required, **MUST NOT** pick one in silence. Ask, or choose the stricter reading and state it in the final answer as an assumption to confirm.
-- **Optionality mirrors the producer.** `.optional()` when the producer omits the field, `.nullable()` only when it sends `null`. A field the producer always sends is required (`.min(1)` for strings).
+- **Optionality mirrors the producer.** `.optional()` when the producer omits the field, `.nullable()` only when it sends `null`. A field the producer always sends is required (`.min(1)` for strings). Decide it from the producer's code (where it writes the field) or from one real sample (a fixture, a log, a recorded response), never from the consumer's type: a hand-written `?:` for a field the producer sends as `null` is the violation.
 
 ```typescript
 // src/Validators/CatalogValidator.ts

@@ -1,6 +1,6 @@
 ## Chemical-X Helpers - Detailed Guide
 
-Funções utilitárias para controle de fluxo assíncrono com tratamento de erros tipado. Não requerem browser driver.
+Utility functions for async flow control with typed error handling. No browser driver needed.
 
 ```typescript
 import { retry, sleep, timeout, throwIf, RetryAction } from "@odg/chemical-x";
@@ -10,55 +10,56 @@ import { retry, sleep, timeout, throwIf, RetryAction } from "@odg/chemical-x";
 
 ### `retry(options)`
 
-Retenta um callback N vezes com controle fino sobre sleep, abort e decisão por tentativa.
+Retries a callback N times with fine control over sleep, abort and the per-attempt decision.
 
-**Assinatura:**
+**Signature:**
 
 ```typescript
-// Quando `when` retorna Default | Retry | Throw (ou não fornecido): retorna ReturnType
+// When `when` returns Default | Retry | Throw (or is not given): returns ReturnType
 async function retry<ReturnType>(options: {
     times: number;
     sleep?: number;
     signal?: AbortSignal;
     callback(attempt: number, signal?: AbortSignal): Promise<ReturnType> | ReturnType;
-    when?(exception: Exception, times: number): Promise<RetryAction> | RetryAction;
+    when?(exception: Exception, attempt: number): Promise<RetryAction.Default | RetryAction.Retry | RetryAction.Throw>
+        | RetryAction.Default | RetryAction.Retry | RetryAction.Throw;
 }): Promise<ReturnType>;
 
-// Quando `when` pode retornar Resolve: retorno inclui undefined
+// When `when` may return Resolve: the return includes undefined
 async function retry<ReturnType>(options: {
     times: number;
     sleep?: number;
     signal?: AbortSignal;
     callback(attempt: number, signal?: AbortSignal): Promise<ReturnType> | ReturnType;
-    when?(exception: Exception, times: number): Promise<RetryAction> | RetryAction;
+    when?(exception: Exception, attempt: number): Promise<RetryAction> | RetryAction;
 }): Promise<ReturnType | undefined>;
 ```
 
-**Parâmetros:**
+**Parameters:**
 
-| Parâmetro | Tipo | Obrigatório | Descrição |
+| Parameter | Type | Required | Description |
 |---|---|---|---|
-| `times` | `number` | Sim | Número máximo de tentativas. `InvalidArgumentException` se < 1 |
-| `sleep` | `number` | Não | Milissegundos entre tentativas |
-| `signal` | `AbortSignal` | Não | Sinal de abort para cancelar retries |
-| `callback` | `(attempt, signal?) => T` | Sim | Função a ser retentada. Recebe número da tentativa atual |
-| `when` | `(exception, times) => RetryAction` | Não | Decide ação por tentativa: `Retry`, `Throw`, `Resolve`, `Default` |
+| `times` | `number` | Yes | Total number of attempts. `0` or `1` = a single attempt, no retry. Not a number (or `NaN`) → `RetryException("Attempt is not a number")` |
+| `sleep` | `number` | No | Milliseconds between attempts. Fixed for the whole run |
+| `signal` | `AbortSignal` | No | Abort signal that cancels the retries |
+| `callback` | `(attempt, signal?) => T` | Yes | Function to retry. Receives the current attempt number (starts at 1) |
+| `when` | `(exception, attempt) => RetryAction` | No | Picks the action per attempt: `Retry`, `Throw`, `Resolve`, `Default` |
 
-**Comportamento:**
+**Behavior:**
 
-1. Executa `callback(attempt, signal)` até `times` tentativas
-2. Se callback sucede → retorna resultado
-3. Se callback falha e `when` está definido → chama `when(exception, remainingTimes)`:
-   - `RetryAction.Retry` → retenta imediatamente (ignora `times`)
-   - `RetryAction.Throw` → lança exceção imediatamente
-   - `RetryAction.Resolve` → resolve com `undefined`
-   - `RetryAction.Default` → segue contagem normal de `times`
-4. Se todas tentativas esgotam → lança `RetryException`
-5. Entre tentativas, aguarda `sleep` ms (se definido)
+1. Runs `callback(attempt, signal)` up to `times` attempts
+2. Callback succeeds → returns its result
+3. Callback fails and `when` is defined → calls `when(exception, attempt)` (`attempt` = the failed attempt, starting at 1), also on the last attempt:
+   - `RetryAction.Retry` → retries (ignores `times`)
+   - `RetryAction.Throw` → throws the exception immediately
+   - `RetryAction.Resolve` → resolves with `undefined`
+   - `RetryAction.Default` → follows the normal `times` count
+4. All attempts exhausted → throws the **last exception** (not a `RetryException`). An `Exception` propagates as the same instance; a non-`Exception` throw arrives wrapped in `UnknownException`
+5. Between attempts (including after `Retry`), waits `sleep` ms (if set)
 
-**A reação à falha mora no `when`:** o que muda entre tentativas por causa de uma falha (renovar a sessão, trocar o proxy) é feito dentro do `when`, que recebe a exceção. Não duplique essa reação com um `.catch` ou um helper em volta da operação dentro do `callback`: as duas rodariam para a mesma falha. Numa classe com `@attemptableFlow`, o `when` é o `retrying()` ([attemptable-flow.md](./attemptable-flow.md)).
+**A reação à falha mora no `when`:** what changes between attempts because of a failure (renewing the session, switching the proxy) is done inside `when`, which receives the exception. Do not duplicate that reaction with a `.catch` or a helper around the operation inside `callback`: both would run for the same failure. In a class with `@attemptableFlow`, `when` is `retrying()` ([attemptable-flow.md](./attemptable-flow.md)).
 
-**Exemplo:**
+**Example:**
 
 ```typescript
 const data = await retry({
@@ -67,40 +68,40 @@ const data = await retry({
     callback: async (attempt) => {
         return await fetchData(attempt);
     },
-    when: (exception, times) => {
+    when: (exception, attempt) => {
         if (exception instanceof FatalError) return RetryAction.Throw;
         return RetryAction.Default;
     },
 });
 ```
 
-See also: `tests/vitest/helpers/retry.test.ts` para exemplos completos de padrões com retry.
+See also: `tests/vitest/helpers/retry.test.ts` (package repo only, not shipped) for complete retry patterns.
 
 ---
 
 ### `sleep(milliseconds, options?)`
 
-Pausa assíncrona com suporte a cancelamento via `AbortSignal`.
+Async pause, cancellable through an `AbortSignal`.
 
-**Assinatura:**
+**Signature:**
 
 ```typescript
 async function sleep(milliseconds: number, options?: { signal?: AbortSignal }): Promise<void>
 ```
 
-**Parâmetros:**
+**Parameters:**
 
-| Parâmetro | Tipo | Obrigatório | Descrição |
+| Parameter | Type | Required | Description |
 |---|---|---|---|
-| `milliseconds` | `number` | Sim | Duração da pausa em milissegundos |
-| `options.signal` | `AbortSignal` | Não | Sinal para cancelar o sleep antecipadamente |
+| `milliseconds` | `number` | Yes | Pause length in milliseconds |
+| `options.signal` | `AbortSignal` | No | Signal that ends the sleep early (it resolves, it does not throw) |
 
-**Exemplo:**
+**Example:**
 
 ```typescript
-await sleep(2000); // Pausa 2 segundos
+await sleep(2000); // Pause 2 seconds
 
-// Com abort
+// With abort
 const controller = new AbortController();
 await sleep(5000, { signal: controller.signal });
 ```
@@ -109,9 +110,9 @@ await sleep(5000, { signal: controller.signal });
 
 ### `timeout(options)`
 
-Envolve uma operação assíncrona com limite de tempo. Lança `TimeoutException` se exceder.
+Wraps an async operation with a time limit. Throws `TimeoutException` when exceeded.
 
-**Assinatura:**
+**Signature:**
 
 ```typescript
 async function timeout<ReturnType>(options: {
@@ -121,20 +122,20 @@ async function timeout<ReturnType>(options: {
 }): Promise<ReturnType>
 ```
 
-**Parâmetros:**
+**Parameters:**
 
-| Parâmetro | Tipo | Obrigatório | Descrição |
+| Parameter | Type | Required | Description |
 |---|---|---|---|
-| `name` | `string` | Não | Nome da operação (incluído na mensagem de `TimeoutException`) |
-| `timeout` | `number` | Não | Limite em milissegundos |
-| `callback` | `() => T` | Sim | Operação a ser executada com limite de tempo |
+| `name` | `string` | No | Operation name (included in the `TimeoutException` message) |
+| `timeout` | `number` | Optional in the type, required at runtime | Limit in milliseconds. Not a number (or `NaN`) → `InvalidArgumentException("Timeout is not a number")` |
+| `callback` | `() => T` | Yes | Operation to run under the time limit |
 
-**Comportamento:**
+**Behavior:**
 
-- Se callback completa antes do limite → retorna resultado
-- Se excede limite → lança `TimeoutException` com nome da operação (se fornecido)
+- Callback completes before the limit → returns its result
+- Limit exceeded → throws `TimeoutException` with the operation name (`"<name> - Timeout <ms>ms exceeded"`; `Default` when no name is given)
 
-**Exemplo:**
+**Example:**
 
 ```typescript
 const result = await timeout({
@@ -146,15 +147,15 @@ const result = await timeout({
 });
 ```
 
-See also: `tests/vitest/helpers/timeout.test.ts` para exemplos com timeout.
+See also: `tests/vitest/helpers/timeout.test.ts` (package repo only) for timeout examples.
 
 ---
 
 ### `throwIf(condition, exception)`
 
-Lança exceção condicionalmente com tipagem estrita — `never` quando condition é `true`.
+Throws conditionally with strict typing — `never` when `condition` is the literal `true`.
 
-**Assinatura:**
+**Signature:**
 
 ```typescript
 function throwIf(condition: true, exception: () => Exception): never;
@@ -162,43 +163,41 @@ function throwIf(condition: false, exception: () => Exception): void;
 function throwIf(condition: boolean, exception: () => Exception): never | void;
 ```
 
-**Parâmetros:**
+**Parameters:**
 
-| Parâmetro | Tipo | Obrigatório | Descrição |
+| Parameter | Type | Required | Description |
 |---|---|---|---|
-| `condition` | `boolean` | Sim | Se `true`, lança a exceção |
-| `exception` | `() => Exception` | Sim | Factory que cria a exceção (lazy — só chamada se `condition: true`) |
+| `condition` | `boolean` | Yes | When `true`, throws the exception |
+| `exception` | `() => Exception` | Yes | Factory that creates the exception (lazy — only called when `condition: true`) |
 
-**Exemplo:**
+**Example:**
 
 ```typescript
 throwIf(!user, () => new InvalidArgumentException("User is required"));
-// Após esta linha, TypeScript sabe que `user` existe (type narrowing via `never`)
+// Not an assertion function: with a `boolean` condition, TypeScript does NOT narrow `user` after this line
 
 throwIf(amount < 0, () => new InvalidArgumentException("Amount must be positive"));
 ```
 
-See also: `tests/vitest/helpers/throw-if.test.ts` para padrões de validação.
+See also: `tests/vitest/helpers/throw-if.test.ts` (package repo only) for validation patterns.
 
 ---
 
 ### Common Patterns
 
-**Retry com exponential backoff:**
+**Retry with exponential backoff** (`sleep` is fixed, so wait inside `callback`):
 
 ```typescript
-let delay = 500;
 const result = await retry({
     times: 5,
-    sleep: delay,
     callback: async (attempt) => {
-        delay = 500 * Math.pow(2, attempt - 1); // 500, 1000, 2000, 4000, 8000
+        if (attempt > 1) await sleep(500 * Math.pow(2, attempt - 2)); // 500, 1000, 2000, 4000
         return await unstableApi();
     },
 });
 ```
 
-**Retry com timeout por tentativa:**
+**Retry with a per-attempt timeout:**
 
 ```typescript
 const result = await retry({
@@ -214,12 +213,12 @@ const result = await retry({
 });
 ```
 
-**Validação com throwIf encadeado:**
+**Validation with chained throwIf:**
 
 ```typescript
 throwIf(!config.url, () => new InvalidArgumentException("URL is required"));
 throwIf(config.timeout < 0, () => new InvalidArgumentException("Timeout must be positive"));
-// config agora está validado com tipagem correta
+// config is validated at runtime; types are not narrowed
 ```
 
-See also: `tests/vitest/helpers/` para todos os testes de helpers.
+See also: `tests/vitest/helpers/` (package repo only) for all helper tests.

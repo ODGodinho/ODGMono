@@ -2,37 +2,37 @@
 
 ## 🎯 Purpose
 
-- Cliente HTTP (Axios) que encaminha chamadas via servidor TLS/PopTLS: URL base do proxy em `tls.url`, destino real em `url`/`baseURL` da requisição.
-- Tipagem de resposta (`TlsMessageResponse`) e de falha (`TlsMessageException`) alinhada a `@odg/message`.
-- Import do pacote registra um parser em `@odg/exception` (efeito colateral ao carregar o módulo).
+- HTTP client (Axios) that routes calls through a TLS/PopTLS server: proxy base URL in `tls.url`, real target in the request's `url`/`baseURL`.
+- Response (`TlsMessageResponse`) and failure (`TlsMessageException`) typing aligned with `@odg/message`.
+- Importing the package registers a parser in `@odg/exception` (side effect of loading the module).
 
 ## 📜 Contracts
 
-- `TlsMessage<RequestData, ResponseData>`: estende `AxiosMessage`; `constructor(config: TlsOptionsConstructorInterface<RequestData>)`; `request(options)` → `Promise<TlsMessageResponse<...>>`; `setDefaultOptions` / `getDefaultOptions`; `interceptors` (mesmo contrato de `@odg/message`); estáticos `isMessageError` e `isAxiosMessageToTlsError` (predicados para `TlsMessageException`).
+- `TlsMessage<RequestData, ResponseData>`: extends `AxiosMessage`; `constructor(config: TlsOptionsConstructorInterface<RequestData>)`; `request(options)` → `Promise<TlsMessageResponse<...>>`; `setDefaultOptions` / `getDefaultOptions`; `interceptors` (same contract as `@odg/message`); statics `isMessageError` and `isAxiosMessageToTlsError` (type guards for `TlsMessageException`).
 - `TlsMessageResponse<RequestData, ResponseData>`: `request: TlsRequestInterface<RequestData>`; `response: ResponseInterface<ResponseData>` (`@odg/message`).
-- `TlsMessageException<RequestData, ResponseData>`: estende `MessageUnknownException`; campos `message`, `preview?`, `code?`, `request?`, `response?` (request/resposta no vocabulário ODG).
+- `TlsMessageException<RequestData, ResponseData>`: extends `MessageUnknownException`; fields `message`, `code?`, `request?`, `response?` (request/response in ODG vocabulary); constructor `(message, preview?, code?, request?, response?)`, where `preview` becomes the previous exception (`getPrevious()`).
 - `TlsRequestInterface`: `RequestInterface` + `tls?: { url?: string; allowRedirect?: boolean }`.
-- `TlsOptionsConstructorInterface`: `RequestOptionsParametersInterface` + `tls: { url: string; allowRedirect?: boolean }` (obrigatório na configuração base).
-- `TlsAxiosRequestConfigExtra<RequestData>`: estende `AxiosRequestConfigExtra` com `$tlsOptions` (forma Axios; útil só se integrar com configs Axios cruas).
+- `TlsOptionsConstructorInterface`: `RequestOptionsParametersInterface` + `tls: { url: string; allowRedirect?: boolean }` (required in the base configuration).
+- `TlsAxiosRequestConfigExtra<RequestData>`: extends `AxiosRequestConfigExtra` with `$tlsOptions` (Axios shape; only useful when integrating with raw Axios configs).
 
 ## 🚦 Rules (Usage)
 
-- Instalar e declarar peers: `axios`, `@odg/axios`, `@odg/exception`, `@odg/message` (versões compatíveis com o monorepo).
-- Construtor: sempre fornecer `tls.url` (endpoint do serviço TLS/PopTLS).
-- `request()`: a config base (construtor/`setDefaultOptions`) entra depois dos interceptors, como no `AxiosMessage`. `tls` na request substitui o `tls` da base inteiro (merge raso): se passar `tls`, inclua `url`.
-- Guardas: `TlsMessage.isMessageError` exige `request.tls` truthy; `isAxiosMessageToTlsError` exige `request.$tlsOptions` (erro ainda no formato Axios interno). Escolher conforme a origem do valor.
+- `axios`, `@odg/axios`, `@odg/exception` and `@odg/message` are regular dependencies, also declared as peers so the app shares one copy with its own.
+- Constructor: always provide `tls.url` (TLS/PopTLS service endpoint).
+- `request()`: the base config (constructor/`setDefaultOptions`) is applied after the interceptors, as in `AxiosMessage`. `tls` in the request replaces the whole base `tls` (shallow merge): if you pass `tls`, include `url`.
+- Guards: `TlsMessage.isMessageError` requires a truthy `request.tls`; `isAxiosMessageToTlsError` requires `request.$tlsOptions` (error still in the internal Axios shape). Pick by where the value comes from.
 
 ## 💥 Exceptions
 
-- `TlsMessage.request` propaga falhas via `Exception.parse` (`@odg/exception`): em fluxos Axios/TLS o parser global pode substituir por `TlsMessageException` (código em string no `code`, `preview` com o erro original).
-- Outros tipos retornados por `Exception.parse` sem conversão TLS: tratar como no restante do stack ODG (não são específicos desta lib).
-- `TlsMessageException` não é lançada pelo construtor das classes exportadas; origem típica é falha de rede/HTTP após `request`.
+- `TlsMessage.request` propagates failures via `Exception.parse` (`@odg/exception`): in Axios/TLS flows the global parser may replace them with `TlsMessageException` (string `code`; `getPrevious()` holds the exception before the TLS conversion).
+- Other types returned by `Exception.parse` without TLS conversion: handle as in the rest of the ODG stack (not specific to this lib).
+- `TlsMessageException` is not thrown by the exported classes' constructors; it typically comes from a network/HTTP failure after `request`.
 
 ## ⚠️ Integration Pitfalls
 
-- Sem import de `@odg/tls`, o parser de exceção TLS não roda; erros permanecem no formato anterior ao parse.
-- Headers `poptls-*` são detalhe de transporte; não duplicar ou conflitar manualmente sem motivo.
-- A chamada ao servidor TLS vai com `maxRedirects: 0`: quem segue redirect é o servidor TLS (`poptls-allowredirect`). Com `allowRedirect: false` o 3xx do site volta como resposta, sem o axios seguir o `location` (o que iria direto ao site, fora do TLS).
-- Sem `timeout` na request nem na instância, vale o do `ODGMessage.defaultOptions` (60 s → `poptls-timeout: 60`). `timeout: 0` é "sem timeout": não envia `poptls-timeout`.
-- `TlsAxiosRequestConfigExtra` depende de `AxiosRequestConfigExtra` exportado pela raiz de `@odg/axios`; imports de `@odg/*/dist/...` não são suportados (bloqueados pelo `exports`).
-- README exemplifica proxy local; validar URL e `allowRedirect` contra o servidor TLS real em cada ambiente.
+- Without importing `@odg/tls`, the TLS exception parser does not run; errors keep their pre-parse format.
+- `poptls-*` headers are a transport detail; don't duplicate or override them manually without reason.
+- The call to the TLS server uses `maxRedirects: 0`: the TLS server follows redirects (`poptls-allowredirect`). With `allowRedirect: false`, the site's 3xx comes back as the response, and axios does not follow `location` (which would go straight to the site, bypassing TLS).
+- Without `timeout` on the request or the instance, `ODGMessage.defaultOptions` applies (60 s → `poptls-timeout: 60`). `timeout: 0` means "no timeout": no `poptls-timeout` is sent.
+- `TlsAxiosRequestConfigExtra` depends on `AxiosRequestConfigExtra` exported from the `@odg/axios` root; `@odg/*/dist/...` imports are not supported (blocked by `exports`).
+- The README shows a local proxy example; validate the URL and `allowRedirect` against the real TLS server in each environment.

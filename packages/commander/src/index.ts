@@ -13,6 +13,7 @@ import MakeFile, {
     type MakeServiceOptions,
     type RemoveConfigOptions,
 } from "./Generators/MakeFile.ts";
+import { noRegisterOption, registerOption } from "./Options/register-option.ts";
 
 const make = new MakeFile(new ConsoleLogger());
 
@@ -31,7 +32,6 @@ const commandPathsDefaults = {
 };
 
 const registrationDefaults = {
-    register: true,
     containerEnumPath: "./src/app/Enums/ContainerName.ts",
     eventEnumPath: "./src/app/Enums/EventName.ts",
     configEnumPath: "./src/app/Enums/ConfigName.ts",
@@ -69,11 +69,8 @@ program
     .option("--handler-from <handlerFrom>", "Use If Handler From")
     .option("--handler-to <handlerTo>", "Use if Handler To")
     .option("--handler", "Create default <PageName>Handler alongside the page", false)
-    .option(
-        "--register",
-        "Enable post-scaffold registration (Container, barrels, events, etc.)",
-        registrationDefaults.register,
-    )
+    .addOption(registerOption("Enable post-scaffold registration (Container, barrels, events, etc.)"))
+    .addOption(noRegisterOption())
     .option("--containerEnumPath <containerEnumPath>", "Container enum path", registrationDefaults.containerEnumPath)
     .option("--eventEnumPath <eventEnumPath>", "EventName enum path", registrationDefaults.eventEnumPath)
     .option("--configEnumPath <configEnumPath>", "ConfigName enum path", registrationDefaults.configEnumPath)
@@ -111,7 +108,8 @@ program
     .name("make:selector")
     .argument("<selectorName>", "selector of page name")
     .option(pathOption, "Destination Selector Path", commandPathsDefaults.selectors)
-    .option("--register", "Enable post-scaffold registration (Container, barrels, etc.)", registrationDefaults.register)
+    .addOption(registerOption("Enable post-scaffold registration (Container, barrels, etc.)"))
+    .addOption(noRegisterOption())
     .option(
         "--selectorsIndexPath <selectorsIndexPath>",
         "Selectors barrel path",
@@ -132,7 +130,8 @@ program
     .option("--handler-from <handlerFrom>", "handler source page")
     .option("--handler-to <handlerTo>", "handler destination page")
     .option(pathOption, "Destination Path", commandPathsDefaults.handlers)
-    .option("--register", "Enable post-scaffold registration", registrationDefaults.register)
+    .addOption(registerOption("Enable post-scaffold registration"))
+    .addOption(noRegisterOption())
     .option(
         "--containerEnumPath <containerEnumPath>",
         "ContainerName enum path",
@@ -154,7 +153,8 @@ program
     .name("make:event")
     .argument("<eventName>", "Event base name (adds EventName.<Name>Event + EventsInterface entry when --register)")
     .option(pathOption, "EventName enum file path", registrationDefaults.eventEnumPath)
-    .option("--register", "Enable post-scaffold registration (enums + EventsInterface)", true)
+    .addOption(registerOption("Enable post-scaffold registration (enums + EventsInterface)"))
+    .addOption(noRegisterOption())
     .option(
         "--containerEnumPath <containerEnumPath>",
         "ContainerName enum path",
@@ -187,7 +187,8 @@ program
     .argument("<listenerName>", "Listener base name (class <Name>EventListener)")
     .requiredOption("--event <event>", "Existing event base name (e.g. Login → EventName.LoginEvent)")
     .option(pathOption, "Destination listener folder", commandPathsDefaults.listeners)
-    .option("--register", "Enable post-scaffold registration (Container, barrels, etc.)", registrationDefaults.register)
+    .addOption(registerOption("Enable post-scaffold registration (Container, barrels, etc.)"))
+    .addOption(noRegisterOption())
     .option(
         "--containerEnumPath <containerEnumPath>",
         "ContainerName enum path",
@@ -220,11 +221,8 @@ program
     .name("make:config")
     .argument("<configName>", "Config key name (PascalCase, converted to CONST_CASE automatically)")
     .option("-v, --validator <validator>", "Zod validator expression", "zod.string()")
-    .option(
-        "--register",
-        "Enable post-scaffold registration (ConfigName enum + .env.example)",
-        true,
-    )
+    .addOption(registerOption("Enable post-scaffold registration (ConfigName enum + .env.example)"))
+    .addOption(noRegisterOption())
     .option("--configEnumPath <configEnumPath>", "ConfigName enum path", registrationDefaults.configEnumPath)
     .option(
         "--configValidatorPath <configValidatorPath>",

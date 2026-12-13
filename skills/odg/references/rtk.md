@@ -1,6 +1,6 @@
 # RTK - Rust Token Killer
 
-RTK is a command proxy that trims command output. Use the mappings below; anything not listed runs plain or through `rtk proxy <cmd>` (unfiltered). Output that must stay intact — large JSON, `grep -n`, test output — goes through `rtk proxy`, never through a filter.
+RTK is a command proxy that trims command output. Use the mappings below; anything not listed runs plain or through `rtk proxy <cmd>` (unfiltered). Output that must stay intact — large JSON, `grep -n`, test output, `git log` (the filter drops merge commits), `head`/`tail` inside a loop or subshell — goes through `rtk proxy`, never through a filter.
 
 Call project binaries as `node_modules/.bin/<bin>`, not `$$PM <bin>`: the package manager may abort when `.yarnrc.yml` (or an equivalent) requires an environment variable the session does not have.
 

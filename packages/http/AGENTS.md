@@ -2,13 +2,12 @@
 
 ## 🎯 Purpose
 
-- Os estágios prontos do anel ENTRY de uma API ODG — contrato de erro, CORS, alias, transportes
-  oRPC/REST, documento OpenAPI — e **nada** ligado por conta própria.
-- Quem decide o que a API roda, e em que ordem, é o template: um array de middlewares. Recurso que
-  não entra no array não existe em runtime e não tem opção pra "desligar".
-- Fala **só** `Request`/`Response` da web: nenhuma API de runtime, nenhum socket. Quem abre o
-  servidor é a aplicação — porta, hostname, limite de corpo e semântica de drain são decisão de
-  deploy, não de pacote.
+- The ready-made stages of an ODG API's ENTRY ring — error contract, CORS, alias, oRPC/REST
+  transports, OpenAPI document — with **nothing** turned on by itself.
+- The template decides what the API runs, and in what order: an array of middlewares. A feature
+  left out of the array does not exist at runtime and has no option to "turn it off".
+- Speaks **only** web `Request`/`Response`: no runtime API, no socket. The application opens the
+  server — port, hostname, body limit and drain semantics are deploy decisions, not package ones.
 
 ## 🚀 Quick Start
 
@@ -23,111 +22,113 @@ const serializer = new ExceptionSerializer(environment === "development");
 const pipeline = new HttpPipeline({
     logger,
     middlewares: [
-        new AccessLogMiddleware(logger, probePaths),          // classe do app, acima do boundary
+        new AccessLogMiddleware(logger, probePaths),          // app class, above the boundary
         new ErrorBoundaryMiddleware({ logger, serializer }),
-        new CorsMiddleware({ origins }),                      // lista ou ["*"]; sem browser, apaga a linha
-        auth,                                                 // classe do app com handle()
+        new CorsMiddleware({ origins }),                      // list or ["*"]; no browser client, delete the line
+        auth,                                                 // app class with handle()
         new OpenApiDocumentMiddleware(router, { path: "/api/openapi", title: appName }),
         new RpcMiddleware(router, { context, prefix: "/rpc" }),
         new OpenApiMiddleware(router, { context, prefix: "/api", serializer }),
     ],
 });
 
-// A aplicação é dona do runtime; o pacote só entrega a função.
+// The application owns the runtime; the package only provides the function.
 Bun.serve({ fetch: async (request) => pipeline.fetch(request), port });
 ```
 
 ## 📜 Quick API Reference
 
-| Classe | Pergunta que ela responde |
+| Class | Question it answers |
 |---|---|
-| `HttpPipeline` | "quem responde, e com qual id" — correlação, 404 final, último recurso |
-| `ErrorBoundaryMiddleware` | "como um throw vira response" |
-| `CorsMiddleware` | "que headers de origem esta response leva" |
-| `AliasMiddleware` | "que endereços antigos ainda respondem" |
-| `RpcMiddleware` | "protocolo nativo oRPC, pro cliente tipado" |
-| `OpenApiMiddleware` | "REST/OpenAPI, pro consumidor externo" |
-| `OpenApiDocumentMiddleware` | "onde o spec é publicado" |
-| `ExceptionSerializer` | "qual é o corpo de um erro" |
-| `statusInterceptor()` | "o `statusCode` da exceção sobrevive ao transporte oRPC" |
+| `HttpPipeline` | "who answers, and with which id" — correlation, final 404, last resort |
+| `ErrorBoundaryMiddleware` | "how a throw becomes a response" |
+| `CorsMiddleware` | "which origin headers this response carries" |
+| `AliasMiddleware` | "which old addresses still answer" |
+| `RpcMiddleware` | "native oRPC protocol, for the typed client" |
+| `OpenApiMiddleware` | "REST/OpenAPI, for the external consumer" |
+| `OpenApiDocumentMiddleware` | "where the spec is published" |
+| `ExceptionSerializer` | "what an error body is" |
+| `statusInterceptor()` | "the exception's `statusCode` survives the oRPC transport" |
 
-`HttpPipeline.requestIdHeader` (`x-request-id`) é o header de correlação — público porque a suíte
-do consumidor asserta nele.
+`HttpPipeline.requestIdHeader` (`x-request-id`) is the correlation header — public because the
+consumer's test suite asserts on it.
 
 ## 🚦 Key Rules
 
-1. **A ordem do array é o aninhamento.** Quem vem antes envolve quem vem depois. O que um estágio
-   roda **depois** do `await next(context)` é a fase de response dele, e enxerga tudo que os
-   estágios abaixo produziram.
-2. **Existe um conceito só.** `MiddlewareInterface` com `handle(context, next)`. Não há interface
-   separada de response, nem de "handler montável": tudo é estágio, inclusive as classes do app.
-3. **O `HttpPipeline` garante três coisas e mais nada:** um `requestId` em toda request e em toda
-   response, um 404 no fim da cadeia, e um status (sem corpo) se nada tiver capturado o throw. O
-   resto — inclusive o contrato de erro — é o array.
-4. **Onde o `ErrorBoundaryMiddleware` está muda o que o resto vê.** Acima dele, um estágio recebe a
-   response de erro como retorno do próprio `next`; abaixo, o `throw` passa por cima dele. Log e
-   métrica vão **acima**.
-5. **Um `ExceptionSerializer` só, compartilhado** entre o boundary e o `OpenApiMiddleware` — senão a
-   API responde dois contratos conforme onde a exceção nasceu.
-6. **`statusInterceptor()` é ligado por default** nos dois transportes oRPC: sem ele, um 422 lançado
-   dentro de um procedure chega ao cliente como 500. `interceptors: []` remove, e é uma decisão
-   consciente, não um default. O `code` sai da tabela do próprio oRPC (`COMMON_ORPC_ERROR_DEFS`),
-   não de um mapa nosso: 422 é `UNPROCESSABLE_CONTENT`, que é o que o cliente tipado casa, e não o
-   `UNPROCESSABLE_ENTITY` das tabelas de reason phrase do HTTP.
-7. **Regra de autorização/tenancy não é middleware daqui.** Um estágio aqui vê bytes e headers. O
-   que precisa do contexto tipado e do schema de input é middleware oRPC (`base.use(...)`).
-8. **Nenhum arquivo aqui toca runtime.** Nada de `Bun`, `node:http`, socket ou porta — se um PR
-   precisa disso, a peça pertence à aplicação.
+1. **Array order is the nesting.** An earlier entry wraps every later one. What a stage runs
+   **after** `await next(context)` is its response phase, and sees everything the stages below it
+   produced.
+2. **There is one concept.** `MiddlewareInterface` with `handle(context, next)`. No separate
+   response interface, no "mountable handler": everything is a stage, app classes included.
+3. **`HttpPipeline` guarantees three things and nothing more:** a `requestId` on every request and
+   every response, a 404 at the end of the chain, and a status (no body) if nothing caught the
+   throw. Everything else — the error contract included — is the array.
+4. **Where `ErrorBoundaryMiddleware` sits changes what the rest sees.** Above it, a stage receives
+   the error response as the return of its own `next`; below it, the `throw` passes over it. Logs
+   and metrics go **above**.
+5. **One `ExceptionSerializer`, shared** between the boundary and `OpenApiMiddleware` — otherwise
+   the API answers two contracts depending on where the exception was raised.
+6. **`statusInterceptor()` is on by default** in both oRPC transports: without it, a 422 thrown
+   inside a procedure reaches the client as 500. `interceptors: []` removes it, and that is a
+   deliberate decision, not a default. The `code` comes from oRPC's own table
+   (`COMMON_ORPC_ERROR_DEFS`), not from a map of ours: 422 is `UNPROCESSABLE_CONTENT`, which is what
+   the typed client matches, not the `UNPROCESSABLE_ENTITY` of HTTP reason-phrase tables.
+7. **Authorization/tenancy rules are not middlewares from here.** A stage here sees bytes and
+   headers. Anything that needs the typed context and the input schema is oRPC middleware
+   (`base.use(...)`).
+8. **No file here touches the runtime.** No `Bun`, `node:http`, socket or port — if a PR needs
+   that, the piece belongs to the application.
 
 ## 💥 Critical Exceptions
 
-| Exception | Quando é lançada | Handling |
+| Exception | When thrown | Handling |
 |---|---|---|
-| `NotFoundException` | Nenhum estágio respondeu | Vira 404 no `ErrorBoundaryMiddleware`; sem ele, 404 sem corpo |
-| `HttpException` (abstract) | Base para exceção do app que já sabe o status (`statusCode`) | Estender no `src/Exceptions/` do projeto |
+| `NotFoundException` | No stage answered | Becomes 404 in `ErrorBoundaryMiddleware`; without it, a 404 with no body |
+| `HttpException` (abstract) | Base for an app exception that already knows its status (`statusCode`) | Extend in the project's `src/Exceptions/` |
 
-`ExceptionSerializer` e `statusInterceptor` leem `statusCode` de **qualquer** coisa lançada
-(`statusOf`); o que não tiver vira 500.
+`ExceptionSerializer` and `statusInterceptor` read `statusCode` from **anything** thrown
+(`statusOf`); whatever lacks it becomes 500.
 
 ## ⚠️ Integration Pitfalls
 
-1. **Observabilidade é do app.** O pacote não entrega access log: o que logar, o que é ruído e o que
-   é segredo é vocabulário do projeto. Escreva a classe no template e ponha acima do boundary.
-2. **`OpenApiDocumentMiddleware` vem antes do `OpenApiMiddleware`.** `/api/openapi` está dentro de
-   `/api`, então o transporte reivindicaria o path primeiro e responderia 404.
-3. **Superfície própria (um SDK de auth, um webhook) é uma classe do app** implementando
-   `MiddlewareInterface`, que decide sozinha se o path é dela. Não existe `prefix` pra passar de
-   fora — é o que impede o ponto de montagem e a config da SDK de divergirem.
-4. **O `router` tem que ser construído com o mesmo `Context`** que a factory `context()` devolve —
-   `os.$context<HttpContext>()` no app é o que amarra os dois.
-5. **`/rpc` mantém o frame de erro nativo do oRPC** de propósito: é o que o cliente tipado
-   reconstrói como `ORPCError`. Só `/api` usa o contrato estruturado.
-6. **Um path sob um prefixo que não casa procedure cai pro próximo estágio**, não vira 404 do
-   transporte — é o que deixa montar outra superfície depois de `/api`.
-7. **`@orpc/*` é `peerDependency` (`^1.15.0`).** O pacote faz `instanceof ORPCError` e recebe o
-   `router` do app. Uma dependência própria instalaria outra cópia da classe: o `instanceof` dá
-   falso e um `ORPCError` lançado numa rota volta como 500 em vez do status dele (401, 422, …).
-   A aplicação instala os `@orpc/*`; instalado de verdade, o pacote usa essa cópia. Com `bun link`
-   a resolução sobe pelo diretório real do monorepo, então as duas pontas ainda precisam da mesma
-   versão (a do `devDependency`, `1.15.0`).
-8. **Limite de corpo e drain são da aplicação.** `Bun.serve` aceita 128 MB por padrão, e `stop()`
-   drena enquanto `stop(true)` aborta as requests em voo.
+1. **Observability belongs to the app.** The package ships no access log: what to log, what is
+   noise and what is secret is project vocabulary. Write the class in the template and put it above
+   the boundary.
+2. **`OpenApiDocumentMiddleware` goes before `OpenApiMiddleware`.** `/api/openapi` is under `/api`,
+   so the transport would claim the path first and answer 404.
+3. **An own surface (an auth SDK, a webhook) is an app class** implementing `MiddlewareInterface`
+   that decides by itself whether the path is its own. There is no `prefix` to pass from outside —
+   that is what keeps the mount point and the SDK config from diverging.
+4. **The `router` must be built with the same `Context`** that the `context()` factory returns —
+   `os.$context<HttpContext>()` in the app is what ties the two together.
+5. **`/rpc` keeps oRPC's native error frame** on purpose: it is what the typed client rebuilds as
+   `ORPCError`. Only `/api` uses the structured contract.
+6. **A path under a prefix that matches no procedure falls through to the next stage**, not a
+   transport 404 — that is what allows mounting another surface after `/api`.
+7. **`@orpc/*` is a `peerDependency` (`^1.16.6`).** The package does `instanceof ORPCError` and
+   receives the app's `router`. An own dependency would install a second copy of the class: the
+   `instanceof` is false and an `ORPCError` thrown in a route comes back as 500 instead of its
+   status (401, 422, …). The application installs the `@orpc/*` packages; when properly installed,
+   the package uses that copy. With `bun link` resolution walks up from the monorepo's real
+   directory, so both ends still need the same installed version (both declare `^1.16.6`).
+8. **Body limit and drain belong to the application.** `Bun.serve` accepts 128 MB by default, and
+   `stop()` drains while `stop(true)` aborts in-flight requests.
 
-## 🔗 Interfaces Públicas
+## 🔗 Public Interfaces
 
-| Interface | Propósito |
+| Interface | Purpose |
 |---|---|
-| `MiddlewareInterface` | O único ponto de extensão: `handle(context, next)` |
-| `HttpRequestInterface` | Uma request como o pipeline a carrega: `request` + `requestId` |
-| `HttpDispatchType` | Passa a request ao próximo estágio |
+| `MiddlewareInterface` | The only extension point: `handle(context, next)` |
+| `HttpRequestInterface` | A request as the pipeline carries it: `request` + `requestId` |
+| `HttpDispatchType` | Hands the request to the next stage |
 | `HttpPipelineOptionsInterface` | `middlewares`, `requestIdHeader?`, `logger?` |
 | `ErrorBoundaryOptionsInterface` | `serializer`, `logger` |
-| `CorsOptionsInterface` | `origins` (lista ecoada com credencial, ou `["*"]` sem credencial), `methods?`, `maxAgeSeconds?` |
+| `CorsOptionsInterface` | `origins` (list echoed with credentials, or `["*"]` without credentials), `methods?`, `maxAgeSeconds?` |
 | `OrpcTransportOptionsInterface` | `context`, `prefix?`, `interceptors?` |
-| `OpenApiOptionsInterface` | O anterior, mais `serializer` |
+| `OpenApiOptionsInterface` | The above, plus `serializer` |
 | `OpenApiDocumentOptionsInterface` | `path`, `title`, `version?`, `schemaConverters?` |
 | `StatusInterceptorOptionsInterface` | `infrastructureStatus?` |
-| `HttpPathType` | Ponto de montagem — `` `/${string}` `` |
+| `HttpPathType` | Mount point — `` `/${string}` `` |
 
 ## 🔍 Entry Points
 

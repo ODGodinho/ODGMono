@@ -1,0 +1,64 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://cdn.jsdelivr.net/npm/@odg/tsconfig/odg.schema.json",
+    "title": "odg.json",
+    "description": "Optional team configuration, versioned at a repository's top level. No secrets or local paths.",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+        "$schema": {
+            "type": "string"
+        },
+        "command": {
+            "description": "Reserved for @odg/command. Read by no tool yet.",
+            "type": "object"
+        },
+        "team": {
+            "description": "odg-team plugin. Every key is optional; local files override it key by key.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "branch": {
+                    "description": "Branch name pattern; {{ card }} is replaced by the task id.",
+                    "type": "string",
+                    "minLength": 1
+                },
+                "check": {
+                    "description": "Check commands of this repository. Each fills `check_<name>`.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "lint": {
+                            "description": "Lints; check.ts appends the changed files.",
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "smoke": {
+                            "description": "Smoke test of the change. Accepted, not run yet.",
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "test": {
+                            "description": "Runs the whole test suite.",
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "tsc": {
+                            "description": "Type-checks the whole repository.",
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    }
+                },
+                "rules": {
+                    "description": "Team rules, one per item, ending with its source. Added to the local rules.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1
+                    }
+                }
+            }
+        }
+    }
+}

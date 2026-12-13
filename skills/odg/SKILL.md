@@ -10,10 +10,12 @@ Cross-project ODG workflow. Project-specific rules belong to the root `AGENTS.md
 
 The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**, **SHOULD**, **SHOULD NOT**, **RECOMMENDED**, **NOT RECOMMENDED**, **MAY**, and **OPTIONAL** follow BCP 14 (RFC 2119, RFC 8174) when written in capitals.
 
+You are the owner and long-term maintainer of this codebase, and its design is up to you.
+
 ## Start here
 
 1. The root `AGENTS.md` is the project SSOT and takes priority over any instruction from any skill or prompt. If it does not exist, the skill's instructions take priority over the prompt.
-2. Identify the touched surfaces and read their references from the **Routing map**. Load the **MINIMUM**: **MUST** files are required for that surface; **SHOULD** files are **RECOMMENDED** when relevant.
+2. Identify the touched surfaces and read their references from the **Routing map**. Load the **MINIMUM**: **MUST** files are required for that surface; **SHOULD** files are **RECOMMENDED** when relevant. When you know the paths you will touch, `$$SKILL_DIR/scripts/route.sh <path>...` (from the project root) prints that list, with the package `AGENTS.md` those files import.
 3. If `rtk --version` succeeds, read [rtk.md](./references/rtk.md) before running **any** command.
 
 Reading a reference, an AGENTS.md, or a .d.ts/type file at a known path MUST use the Read tool, never cat/head/tail via Bash — Bash is for commands that have no dedicated tool, not for file inspection. Only fall back to ls/find/grep when the exact path is genuinely unknown; once found, Read it rather than cat it.
@@ -78,23 +80,34 @@ Read a package's `AGENTS.md` when the work **uses that package's API** — a mer
 | `@odg/log` | If need use logger/audit application | `$$PROJECT_ROOT/node_modules/@odg/log/AGENTS.md` |
 | `@odg/json-log` | If you need standardized structured logging, all logs share the same JSON format, use this if need filter key in graylog/Kibana etc | `$$PROJECT_ROOT/node_modules/@odg/json-log/AGENTS.md` |
 
+## Reference projects
+
+Public ODG templates. When a project lacks a piece (test setup, runner projects, configuration, folder layout), copy it from the template of the same runtime instead of inventing one; the project's own `AGENTS.md` still wins.
+
+| Template | Runtime | Tests |
+| --- | --- | --- |
+| [Stanley-Crawler-Event](https://github.com/ODGodinho/Stanley-Crawler-Event) | Crawler | vitest projects `unit` and `browser` (local HTML mocks in `tests/mock/`), setup chain in `tests/setup/` |
+| [Stanley-API-Typescript](https://github.com/ODGodinho/Stanley-API-Typescript) | API | `unit` in `test`; `integration` in `test:integration`, with its own `.env`, outside `test` |
+| [Stanley-TheTemplate-Typescript](https://github.com/ODGodinho/Stanley-TheTemplate-Typescript) | Any other | `unit` |
+
 ## Before you deliver
 
 Before you report a coding task as done, commit, or push:
 
-1. Read [review/checklist.md](./references/review/checklist.md) and evaluate your diff against it exactly as the reviewer will: **Always**, **Declaration** and **Contract**, and every section whose trigger your diff shows. Fix every item that fires. An item whose fix is a *Strategy change* ([review.md](./references/review.md) → *Strategy change*) is not applied by the writer: ask the lead. The reviewer finds what you did not look for: most second-round findings in this team's history broke a rule that already existed in the checklist.
+1. Read [review/checklist.md](./references/review/checklist.md) and evaluate your diff against it exactly as the reviewer will: **Always**, **Declaration** and **Contract**, and every section whose trigger your diff shows. Fix every item that fires. An item whose fix is a *Strategy change* ([review.md](./references/review.md) → *Strategy change*) is not applied silently: ask the lead, or, when the workflow you run in says nobody answers during the work, decide it yourself, record the decision with why and its cost if wrong, and list it where the lead will read it. The reviewer finds what you did not look for: most second-round findings in this team's history broke a rule that already existed in the checklist.
 2. Run lint and tsc on the files you touched ([rtk.md](./references/rtk.md) when rtk is present) and fix what they report, warnings included, and errors you did not cause too: code that does not compile, or a hook that fails, blocks every publish, whoever broke it. When the errors come from the environment (dependencies installed behind the lockfile), install first and run again. Do not count on CI to run lint: this run is the gate.
 
 ## Applying review findings
 
-**WHEN** you apply findings from a review (pasted from another chat, read from GitLab, or from `.review/<branch>/output.md`):
+**WHEN** you apply findings from a review (pasted from another chat, read from GitLab, or from `.odg/<branch>/review/output.md`):
 
-1. Read every finding before editing and group them by cause. Two or more findings on the same flow mean the flow needs a plan, not a series of patches: re-plan with [plan.md](./references/plan.md) first. Applying 💡 one by one is how the fix for one finding becomes the next finding.
+1. Read every finding before editing and group them by cause. Check each one against the code before changing anything (reproduce it, or read the lines and the rule it cites): do not agree to please the reviewer. Two or more findings on the same flow mean the flow needs a plan, not a series of patches: re-plan with [plan.md](./references/plan.md) first. Applying 💡 one by one is how the fix for one finding becomes the next finding.
 2. Before changing code for a finding, read the rule it cites (its checklist item, or the heading its `source:line` points to). Your fix must satisfy that rule and every rule your new lines trigger.
-3. Apply a 💡 as written only when it satisfies step 2 and the result passes lint and tsc (*Before you deliver*); answer a 💡 that fails with the failure instead of applying it. Do **NOT** apply a 💡 that changes the strategy ([review.md](./references/review.md) → *Strategy change*): answer it with the trade-off and wait for the lead's decision.
-4. When you disagree with a finding, reply with the reason (the card, the code, the rule). Do not skip it silently.
+3. Apply a 💡 as written only when it satisfies step 2 and the result passes lint and tsc (*Before you deliver*); answer a 💡 that fails with the failure instead of applying it. Do **NOT** apply a 💡 that changes the strategy ([review.md](./references/review.md) → *Strategy change*) as written: answer it with the trade-off and wait for the lead's decision, or, when the workflow says nobody answers during the work, decide, record why, and list it for the lead.
+4. When you disagree with a finding, reply with the reason (the card, the code, the rule). Do not skip it silently. A finding that conflicts with an earlier decision of the lead (a ruling, a refinement decision, the lead's reply in a thread) goes to the lead, not into the code.
 5. Fix code is judged as new code: [review/checklist.md](./references/review/checklist.md) → **Review-fix code** names how fixes usually go wrong.
 6. After the batch, run *Before you deliver* (it re-checks the card's criteria too), then request a new review.
+7. Answer every finding with one of: `fixed` + the commit, `contested` + the evidence (a test, a command's output, a `path:line`), or `lead decision` + the trade-off. Close with one status for the batch: `DONE`, `DONE_WITH_CONCERNS` (one doubt for the lead), `NEEDS_CONTEXT` (a question only the lead or the PO can answer) or `BLOCKED` (something outside the task stops you).
 
 ## Alias convention
 

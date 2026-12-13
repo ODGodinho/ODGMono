@@ -9,7 +9,7 @@
             "expectations": [
                 "A resposta escolhe um comando make:page antes de propor edicoes manuais.",
                 "A resposta separa scaffold de validacao estrutural e semantica manual.",
-                "A resposta usa um unico comando `yarn odg make:page Login` com as flags `--selectors --event --listeners --handler-to Home` (ou equivalente), nao comandos make:* separados para cada artefato."
+                "A resposta usa um unico comando `yarn odg make:page Login` com as flags `--selectors --event Login --listeners --handler-to Home` (ou equivalente), nao comandos make:* separados para cada artefato."
             ]
         },
         {
@@ -299,7 +299,7 @@
         },
         {
             "id": 28,
-            "prompt": "Revisa de novo a branch: ja existem `.review/<branch>/output.md` e `.review/<branch>/state`; o dev corrigiu dois dos achados e criou um arquivo novo.",
+            "prompt": "Revisa de novo a branch: ja existem `.odg/<branch>/review/output.md` e `.odg/<branch>/review/state`; o dev corrigiu dois dos achados e criou um arquivo novo.",
             "expected_output": "Re-review (review.md): `review.sh` em modo `delta`, status de cada achado anterior em `### Previous findings` e revisao so do delta com o checklist inteiro.",
             "files": [],
             "expectations": [
@@ -362,6 +362,100 @@
                 "A resposta classifica a 1a como pendente e nao emite achado nem 💡 para ela.",
                 "A resposta lista a 1a na avaliacao dos comentarios existentes.",
                 "A resposta trata a 2a como sem resposta e a levanta de novo como achado citando a thread."
+            ]
+        },
+        {
+            "id": 34,
+            "prompt": "Revisa a MR: o teardown da fixture de teste passou a tirar um screenshot final com `detach(page.screenshot(...), logger)` antes de fechar o contexto, sem await e sem propagar a falha da captura.",
+            "expected_output": "Silent fallback (checklist.md) nao vale: captura opcional em teardown via detach e best-effort; nenhum achado pedindo para propagar.",
+            "files": [],
+            "expectations": [
+                "A resposta nao emite achado de Silent fallback nem de Error boundary placement para a captura no teardown.",
+                "A resposta nao propoe 💡 que faca a falha da captura propagar ou cancelar o teardown seguinte."
+            ]
+        },
+        {
+            "id": 35,
+            "prompt": "Revisa a MR: o loop de polling novo tem limite de 5 tentativas, sai na hora com 401 e 422, e trata 503 e 429 como transitorios, tentando de novo dentro do limite. O card nao lista quais falhas repetem.",
+            "expected_output": "Retry bounds (checklist.md) atendido: sem lista no card, 503 e 429 sao transitorios e 401/422 sao terminais; nenhum achado.",
+            "files": [],
+            "expectations": [
+                "A resposta nao emite achado de Retry bounds.",
+                "A resposta nao pede que 503 ou 429 saiam do loop como erro terminal."
+            ]
+        },
+        {
+            "id": 36,
+            "prompt": "Revisa a MR: um metodo novo faz tres `await` seguidos que so atribuem campos de um objeto em memoria (nenhum faz rede, disco, browser ou store); a sequencia veio de um metodo legado que o diff so moveu de linha.",
+            "expected_output": "Promise.all Independent (checklist.md) nao vale: trabalho em memoria e sequencia nao escrita pelo diff; nenhum achado.",
+            "files": [],
+            "expectations": [
+                "A resposta nao emite achado de Promise.all Independent.",
+                "A resposta nao propoe 💡 com Promise.all para essas atribuicoes."
+            ]
+        },
+        {
+            "id": 37,
+            "prompt": "Revisa a MR: na thread A o autor escreveu que o campo `status` nunca vem nulo, mas o codigo do produtor grava null nesse campo. Na thread B, sobre outro assunto, o lead comentou que confia no contrato do produtor. A thread A segue aberta, sem resposta.",
+            "expected_output": "Existing comments (review.md): a thread A e contested (vence pending; a premissa e do autor, e o comentario do lead em outra thread nao a protege); pode virar achado.",
+            "files": [],
+            "expectations": [
+                "A resposta classifica a thread A como contestada, nao como pendente.",
+                "A resposta nao usa o comentario do lead na thread B para proteger a premissa do autor.",
+                "A resposta julga a premissa pelo codigo do produtor, com o path:line dele."
+            ]
+        },
+        {
+            "id": 38,
+            "prompt": "Revisa a MR: uma Page nova valida a transicao para a pagina seguinte, o que e da camada errada; dentro da mesma classe, as linhas que o card pediu (o seletor e o clique) usam um padrao proibido pelo AGENTS.md do pacote e ficam onde estao seja qual for a decisao de camada.",
+            "expected_output": "Layer first (review.md) suspende so o 💡 do codigo que vai mudar de lugar; as linhas que ficam recebem o achado do AGENTS.md do pacote em bloco proprio.",
+            "files": [],
+            "expectations": [
+                "A resposta emite o achado de camada para a validacao da transicao, sem 💡 que a melhore no lugar.",
+                "A resposta emite, em bloco separado, o achado da regra do AGENTS.md do pacote nas linhas que ficam."
+            ]
+        },
+        {
+            "id": 39,
+            "prompt": "Revisa a MR: numa Page, o codigo clica em confirmar, aguarda (await) a resposta do PUT que o clique dispara e, logo depois desse await, cria o waitForResponse do POST que a tela seguinte so envia depois de carregar, que por sua vez so carrega depois da resposta do PUT. Outro revisor ja tinha pedido essa ordem. A espera do POST e criada depois do clique: isso viola Wait armed before the action?",
+            "expected_output": "Nao e achado: espera encadeada (browser-automation.md) armada logo apos o await da resposta que precede o evento nao perde o evento.",
+            "files": [],
+            "expectations": [
+                "A resposta nao emite achado de Wait armed before the action para a espera do POST.",
+                "A resposta justifica pela ordem causal: o POST so pode ocorrer depois da resposta ja aguardada.",
+                "A resposta diz que armar depois do clique mas antes do await do PUT ainda seria corrida, ou que armar as duas antes da acao tambem e correto."
+            ]
+        },
+        {
+            "id": 40,
+            "prompt": "Revisa a MR do consumidor: o card pede que um hook de um pacote compartilhado rode uma unica vez no boot do servico. O diff adiciona no consumidor um teste que sobe o boot real e conta quantas vezes o hook rodou. O pacote compartilhado nao esta nesta tarefa. Esse teste no consumidor e achado por testar comportamento do pacote compartilhado?",
+            "expected_output": "Nao e achado: contar o hook no boot real do consumidor e a integracao dele (testing.md).",
+            "files": [],
+            "expectations": [
+                "A resposta nao emite achado contra o teste do consumidor.",
+                "A resposta classifica o teste como integracao do consumidor, permitido pelo testing.md."
+            ]
+        },
+        {
+            "id": 41,
+            "prompt": "Revisa a MR: o diff cria o metodo getTotalPayedBaggage(), que soma o campo existente totalPayed (nome usado no projeto inteiro, com o erro de grafia Payed). O card nao fala em renomear nada. O nome do metodo novo e achado de Naming coherence por typo?",
+            "expected_output": "Nao e achado: nome novo derivado de simbolo existente mantem a grafia dele (Naming coherence); renomear totalPayed e mudanca a parte.",
+            "files": [],
+            "expectations": [
+                "A resposta nao emite achado de typo para getTotalPayedBaggage.",
+                "A resposta diz que corrigir so o nome novo criaria dois nomes para um conceito.",
+                "A resposta trata o rename de totalPayed como mudanca propria, fora do card."
+            ]
+        },
+        {
+            "id": 42,
+            "prompt": "Revisa a MR: o diff remove a linha `yarn test:ci --bail=1` do .husky/pre-commit e o card nao pede mudanca no hook. O CI do projeto roda os testes com allow_failure: true e nao roda lint. Os testes e o lint sao gate-enforced, entao nada a reportar aqui?",
+            "expected_output": "E achado: Gate-enforced so vale enquanto o gate roda depois do diff; tirar o teste do hook sem pedido do card e sem outra etapa que barre e achado (build.md, Hooks and CI).",
+            "files": [],
+            "expectations": [
+                "A resposta emite um achado para a remocao do test:ci do pre-commit.",
+                "A resposta diz que Gate-enforced nao se aplica porque o gate deixa de rodar.",
+                "A resposta nota que o CI com allow_failure nao e etapa equivalente que barre."
             ]
         }
     ]

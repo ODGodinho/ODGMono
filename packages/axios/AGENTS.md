@@ -1,49 +1,49 @@
 ## @odg/axios - Consumer Guide
 
-## 🎯 Purpose: Propósito da lib para quem a importa.
+## 🎯 Purpose
 
-- Implementação de `MessageInterface` sobre `axios` (`AxiosInstance`), com respostas como `MessageResponse` (`@odg/message`).
-- Conversão explícita entre config Axios e mensagens via parsers estáticos exportados.
-- Ao importar o pacote, erros típicos de requisição Axios (`AxiosError`) passam a ser expostos como `MessageException` (`@odg/message`) no fluxo de erros da aplicação (efeito colateral ao carregar o módulo).
+- Implements `MessageInterface` over `axios` (`AxiosInstance`); responses are `MessageResponse` (`@odg/message`).
+- Explicit conversion between Axios config and messages through exported static parsers.
+- Importing the package makes typical Axios request errors (`AxiosError`) surface as `MessageException` (`@odg/message`) in the application's error flow (side effect of loading the module).
 
-## 📜 Contracts: Interfaces e tipos essenciais.
+## 📜 Contracts
 
-**Exportados pelo entrypoint (`main` / `types`):** `AxiosMessage`, `AxiosInterceptor` (abstrata), `AxiosInterceptorRequest`, `AxiosInterceptorResponse`, `AxiosRequestParser`, `AxiosResponseParser`.
+**Exported by the entrypoint (`main` / `types`):** `AxiosMessage`, `AxiosInterceptor` (abstract), `AxiosInterceptorRequest`, `AxiosInterceptorResponse`, `AxiosRequestParser`, `AxiosResponseParser`, and the type `AxiosRequestConfigExtra`.
 
-- **`AxiosMessage<RequestData, ResponseData, Options>`:** `request(options)` → `Promise<MessageResponse<...>>`; `interceptors.request` / `interceptors.response`; `setDefaultOptions` / `getDefaultOptions`; construtor aceita `Options` (padrão `RequestOptionsParametersInterface<RequestData>`; subclasses como `TlsMessage` passam o próprio tipo). Defaults seguem a regra do `@odg/message/AGENTS.md`: guardados na instância e mesclados depois dos interceptors de request, antes de chamar o axios.
-- **`AxiosInterceptorRequest`:** `use(onFulfilled?, onRejected?)` — guarda os interceptors de request, que o `AxiosMessage` roda antes do axios (`options`/`synchronous` não se aplica).
-- **`AxiosInterceptorResponse`:** `use(onFulfilled?, onRejected?, _options?)` — terceiro parâmetro não é repassado ao Axios (ignorado na implementação).
-- **`AxiosRequestParser` / `AxiosResponseParser`:** apenas métodos `static` `parseMessageToLibrary` / `parseLibraryToMessage` (mapeamento bidirecional).
-- Tipos de domínio de requisição/resposta vêm de **`@odg/message`**; formas Axios de **`axios`** nas assinaturas inferidas. `AxiosRequestConfigExtra` não é reexportado pelo entrypoint — uso indireto via classes acima.
+- **`AxiosMessage<RequestData, ResponseData, Options>`:** `request(options)` → `Promise<MessageResponse<...>>`; `interceptors.request` / `interceptors.response`; `setDefaultOptions` / `getDefaultOptions`; the constructor takes `Options` (default `RequestOptionsParametersInterface<RequestData>`; subclasses such as `TlsMessage` pass their own type). Defaults follow the rule in `@odg/message/AGENTS.md`: stored on the instance and merged after the request interceptors, before calling axios.
+- **`AxiosInterceptorRequest`:** `use(onFulfilled?, onRejected?)` — stores the request interceptors, which `AxiosMessage` runs before axios (`options`/`synchronous` do not apply).
+- **`AxiosInterceptorResponse`:** `use(onFulfilled?, onRejected?, _options?)` — the third parameter is not passed to Axios (ignored by the implementation).
+- **`AxiosRequestParser` / `AxiosResponseParser`:** only `static` methods `parseMessageToLibrary` / `parseLibraryToMessage` (two-way mapping).
+- Request/response domain types come from **`@odg/message`**; Axios shapes come from **`axios`** in the inferred signatures. `AxiosRequestConfigExtra` is a type-only export, usually used indirectly through the classes above.
 
 ## Rules
 
-- Don't use AxiosError use `MessageException`, `MessageUnknownException`.
-- **`AxiosMessage.request`:** em erro na chamada HTTP, o que sobe ao `await` é em geral **`MessageException`** (salvo recuperação via interceptor — ver abaixo).
-- Chaves de opção que começam com `$` são preservadas nos objetos montados pelos parsers (comportamento intencional de extensão).
-- Interceptors de request rodam no `AxiosMessage`, antes do axios e dos defaults, na mesma ordem do axios (o último registrado roda primeiro); `onRejected` só trata erros dos interceptors anteriores. Interceptors de response rodam no axios. Como no axios, erro de interceptor de request que nenhum `onRejected` resolveu pula a chamada HTTP e passa pelos `onRejected` de response (ex.: logger).
+- Don't use `AxiosError`; use `MessageException`, `MessageUnknownException`.
+- **`AxiosMessage.request`:** when the HTTP call fails, the `await` usually throws **`MessageException`** (unless an interceptor recovers — see below).
+- Option keys starting with `$` are kept in the objects the parsers build (intentional extension behavior).
+- Request interceptors run in `AxiosMessage`, before axios and the defaults, in axios order (last registered runs first); `onRejected` only handles errors from earlier interceptors. Response interceptors run in axios. As in axios, a request-interceptor error that no `onRejected` resolved skips the HTTP call and goes through the response `onRejected` handlers (e.g. a logger).
 
-**Interceptor de request (`AxiosInterceptorRequest`):**
+**Request interceptor (`AxiosInterceptorRequest`):**
 
-- **`onFulfilled`:** recebe **`RequestInterface<RequestData>`** só com o que a request mandou (sem os defaults) e deve **retornar `RequestInterface<RequestData>`**; o retorno é mesclado sobre a request atual (`{ ...config, ...retorno }`).
-- **`onRejected`:** recebe uma **`Exception`** já normalizada (**`MessageException`** / **`MessageUnknownException`**). Para o erro **chegar à aplicação** em `AxiosMessage.request()`, o handler deve **`throw`** (de novo) essa ou outra exceção. Se **retornar** uma request, ela segue para o próximo interceptor.
+- **`onFulfilled`:** receives **`RequestInterface<RequestData>`** with only what the request sent (no defaults) and must **return `RequestInterface<RequestData>`**; the return value is merged over the current request (`{ ...config, ...returned }`).
+- **`onRejected`:** receives an already normalized **`Exception`** (**`MessageException`** / **`MessageUnknownException`**). For the error to **reach the application** in `AxiosMessage.request()`, the handler must **`throw`** it (or another exception). If it **returns** a request, that request goes to the next interceptor.
 
-**Interceptor de response (`AxiosInterceptorResponse`):**
+**Response interceptor (`AxiosInterceptorResponse`):**
 
-- **`onFulfilled`:** recebe **`MessageResponse<RequestData, ResponseData>`** e deve **retornar o mesmo tipo** `MessageResponse<RequestData, ResponseData>` (resposta que seguirá na cadeia / para o `request()`).
-- **`onRejected`:** recebe **`Exception`** (**`MessageException`** / **`MessageUnknownException`**). Para o erro **rejeitar** `AxiosMessage.request()`, o handler deve **`throw`**. Se em vez de `throw` o handler **retornar** um **`MessageResponse<RequestData, ResponseData>`**, o erro é **ignorado** para fins de falha: a promessa de `AxiosMessage.request()` **resolve** com essa resposta **sem** lançar — comportamento de recuperação no Axios após conversão para resposta interna.
+- **`onFulfilled`:** receives **`MessageResponse<RequestData, ResponseData>`** and must **return the same type** `MessageResponse<RequestData, ResponseData>` (the response that continues down the chain / to `request()`).
+- **`onRejected`:** receives an **`Exception`** (**`MessageException`** / **`MessageUnknownException`**). To **reject** `AxiosMessage.request()`, the handler must **`throw`**. If it **returns** a **`MessageResponse<RequestData, ResponseData>`** instead, the error is **ignored** as a failure: the `AxiosMessage.request()` promise **resolves** with that response **without** throwing — Axios recovery behavior after conversion to the internal response.
 
-**Sem `onRejected` no interceptor:** o erro sobe até `AxiosMessage.request()`, que lança a exceção normalizada por `Exception.parse`. No response, a lib lança a normalizada ou `MessageUnknownException` (“Axios Message empty error”) quando não há erro reconhecível.
+**No `onRejected` in the interceptor:** the error reaches `AxiosMessage.request()`, which throws the exception normalized by `Exception.parse`. In the response chain, the lib throws the normalized exception, or `MessageUnknownException` ("Axios Message empty error") when there is no recognizable error.
 
-## 💥 Exceptions: Erros da API pública — quando e como tratar.
+## 💥 Exceptions
 
-- **Erro na requisição (`AxiosMessage.request`):** em falha na chamada, o consumidor recebe **`MessageException`** ou **`MessageUnknownException`** (`@odg/message`); tipos definidos em `packages/message/src/messages/MessageException.ts` e `packages/message/src/messages/MessageUnknownException.ts` (exportados pelo pacote).
-- **Ramo de erro dos interceptors:** **`MessageException`** / **`MessageUnknownException`** quando a lib **lança** (sem `onRejected`) ou quando o **`onRejected` faz `throw`**. Se `onRejected` **retornar** `MessageResponse<...>` (response), **`AxiosMessage.request()` não falha** — resolve com essa resposta.
-- **Import de `@odg/axios`:** erros Axios no pipeline global tendem a aparecer como **`MessageException`** (instância pode expor `isAxiosError` de forma não enumerável — detalhe em `@odg/message`).
+- **Request error (`AxiosMessage.request`):** when the call fails, the consumer gets **`MessageException`** or **`MessageUnknownException`** (`@odg/message`); defined in `packages/message/src/messages/MessageException.ts` and `packages/message/src/messages/MessageUnknownException.ts` (exported by that package).
+- **Interceptor error branch:** **`MessageException`** / **`MessageUnknownException`** when the lib **throws** (no `onRejected`) or when **`onRejected` `throw`s**. If a response `onRejected` **returns** `MessageResponse<...>`, **`AxiosMessage.request()` does not fail** — it resolves with that response.
+- **Importing `@odg/axios`:** Axios errors in the global pipeline tend to appear as **`MessageException`** (the instance may expose a non-enumerable `isAxiosError` — details in `@odg/message`).
 
-## ⚠️ Integration Pitfalls: Pré-condições e riscos.
+## ⚠️ Integration Pitfalls
 
-- **`@odg/exception` e `@odg/message` são dependências de runtime** para `AxiosMessage` e o registro de erros Axios; peers opcionais no `package.json` não dispensam instalá-los para esse uso.
-- **Qualquer `import '@odg/axios'`** altera o comportamento global de normalização de erros Axios para `MessageException` no processo.
-- **Response interceptor:** opções não são repassadas via `_options` (parâmetro ignorado).
-- **`getDefaultOptions()`** devolve só os defaults da instância (sem `ODGMessage.defaultOptions` e sem os defaults internos do axios).
+- **`@odg/exception` and `@odg/message` are runtime dependencies** of `AxiosMessage` and of the Axios error registration; they are regular dependencies, also declared as peers so the app shares one copy with its own.
+- **Any `import '@odg/axios'`** changes the process-wide normalization of Axios errors to `MessageException`.
+- **Response interceptor:** options are not passed via `_options` (parameter ignored).
+- **`getDefaultOptions()`** returns only the instance defaults (without `ODGMessage.defaultOptions` and without axios's internal defaults).

@@ -2,38 +2,38 @@
 
 ## 🎯 Purpose
 
-- Contratos TypeScript para um barramento de eventos tipado (`EventBusInterface`) alinhado a IoC.
-- Implementação pronta (`EventEmitterBus`) sobre `eventemitter2`.
-- Classe abstrata (`EventServiceProvider`) para registrar e remover listeners declarativamente (`boot` / `shutdown`).
+- TypeScript contracts for a typed, IoC-friendly event bus (`EventBusInterface`).
+- Ready implementation (`EventEmitterBus`) on top of `eventemitter2`.
+- Abstract class (`EventServiceProvider`) to register and remove listeners declaratively (`boot` / `shutdown`).
 
 ## 📜 Contracts
 
-- `EventNameType`: `string | symbol` (nome do evento).
-- `EventObjectType`: mapa `evento → tipo do payload` (base para generic `Events`).
+- `EventNameType`: `string | symbol` (event name).
+- `EventObjectType`: map `event → payload type` (base for the `Events` generic).
 - `HandlerEventCallback<P>`: `(argument: P) => void | Promise<void>`.
-- `EventOptions`: `{ once?: boolean }` — `once: true` remove o listener após a primeira execução.
-- `EventBusInterface<Events>`: `subscribe`, `unsubscribe`, `dispatch` (todos retornam `Promise<void>`).
-- `EventListenerInterface<Events, EventName>`: método `handler(argument: Events[EventName])`.
-- `EventEmitterBus<Events>`: implementação concreta de `EventBusInterface`.
-- `EventServiceProvider<Events>`: `protected abstract bus: EventBusInterface<Events>`; `protected abstract listeners: EventListener<Events>`; métodos `boot()` e `shutdown()`.
+- `EventOptions`: `{ once?: boolean }` — `once: true` removes the listener after its first run.
+- `EventBusInterface<Events>`: `subscribe`, `unsubscribe`, `dispatch` (all return `Promise<void>`).
+- `EventListenerInterface<Events, EventName>`: method `handler(argument: Events[EventName])`.
+- `EventEmitterBus<Events>`: concrete implementation of `EventBusInterface`.
+- `EventServiceProvider<Events>`: `protected abstract bus: EventBusInterface<Events>`; `protected abstract listeners: EventListener<Events>`; methods `boot()` and `shutdown()`.
 - `EventListenerOptions<Events, EventName>`: `{ listener: EventListenerInterface<...>; options: EventOptions }`.
-- `EventListener<Events>`: para cada chave de evento, array de `EventListenerOptions`.
-- `EventListenerNotation<Events>`: variante com `containerName: string` e campos parciais (útil quando o registro vem de config/metadata externa).
+- `EventListener<Events>`: for each event key, an array of `EventListenerOptions`.
+- `EventListenerNotation<Events>`: variant with `containerName: string` and partial fields (useful when registration comes from external config/metadata).
 
 ## 🚦 Rules (Usage)
 
-- Defina um `EventObjectType` (ou interface que o estenda) com todas as chaves de evento e seus payloads.
-- Use o mesmo generic `Events` em `EventBusInterface`, listeners e provider para manter payloads alinhados aos nomes.
-- `subscribe` antes de `dispatch` para o mesmo evento (caso contrário ninguém recebe o payload).
-- Para `unsubscribe`, passe a **mesma referência de função** usada em `subscribe` (arrow nova ≠ mesma referência).
-- `EventListenerInterface.handler` pode ser `async`; erros em handlers assíncronos dependem do comportamento do bus em runtime (encadeamento `emitAsync`).
-- Subclasses de `EventServiceProvider` devem preencher `bus` e `listeners` e chamar `await super.boot()` / `await super.shutdown()` se sobrescreverem esses métodos.
+- Define an `EventObjectType` (or an interface extending it) with every event key and its payload.
+- Use the same `Events` generic in `EventBusInterface`, listeners and provider so payloads stay aligned with names.
+- `subscribe` before `dispatch` for the same event (otherwise nobody receives the payload).
+- For `unsubscribe`, pass the **same function reference** used in `subscribe` (a new arrow ≠ same reference).
+- `EventListenerInterface.handler` may be `async`; errors in async handlers depend on the bus runtime behavior (`emitAsync` chaining).
+- `EventServiceProvider` subclasses must set `bus` and `listeners`, and call `await super.boot()` / `await super.shutdown()` if they override those methods.
 
 ## 💥 Exceptions
 
-- O entrypoint **não exporta** classes de exceção deste pacote.
-- Nenhum erro específico da API pública está documentado como contrato de lançamento; trate falhas de handlers conforme a política do seu app.
+- The entrypoint **does not export** exception classes from this package.
+- No specific public-API error is documented as a thrown contract; handle handler failures per your app's policy.
 
 ## ⚠️ Integration Pitfalls
 
-- `EventServiceProvider.boot` usa `Reflect.ownKeys(this.listeners)`: cobre chaves string e `symbol` **próprias**; não enumera propriedades herdadas do protótipo do objeto `listeners`.
+- `EventServiceProvider.boot` uses `Reflect.ownKeys(this.listeners)`: it covers **own** string and `symbol` keys; it does not enumerate properties inherited from the `listeners` object's prototype.

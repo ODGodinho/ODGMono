@@ -4,6 +4,7 @@
 # Escreve <outdir>/index.md (escopo, tabela, pacotes, partes),
 # <outdir>/part-N.md (diffs, cortados só em fronteira de arquivo) e
 # <outdir>/state (modo, base e o tree que a revisão viu, para a re-revisão).
+# Padrão do <outdir>: .odg/<branch>/review (a pasta .odg/ fica fora do diff e do versionamento).
 #
 # Um único `git diff` por modo, com par fixo de refs:
 #   all      merge-base -> working tree (+ untracked)      [padrão]
@@ -14,6 +15,9 @@
 # Knobs: REVIEW_BASE, REVIEW_CONTEXT_LINES (1), REVIEW_MAX_DIFF_LINES_PER_FILE (1200),
 #        REVIEW_MAX_LINES_PER_PART (1500), REVIEW_MAX_FILES (200).
 # REVIEW_DEPS_NOTE (posto pelo review-task.sh): texto da seção Dependencies do index.md.
+# REVIEW_BRANCH (posto pelo review-task.sh): nome da branch no título, quando o HEAD está destacado.
+# REVIEW_PREV_STATE=<arquivo>: no modo delta, lê o tree anterior desse state em vez de <outdir>/state
+#   (cada rodada na sua pasta).
 set -euo pipefail
 
 OUTDIR="${1:?usage: review.sh <outdir> [all|staged|commits|delta]}"
@@ -48,11 +52,13 @@ require_positive_int() {
 }
 
 CONTEXT_LINES="$(require_positive_int REVIEW_CONTEXT_LINES "${REVIEW_CONTEXT_LINES:-1}" 1)"
-MAX_DIFF_LINES_PER_FILE="$(require_positive_int REVIEW_MAX_DIFF_LINES_PER_FILE "${REVIEW_MAX_DIFF_LINES_PER_FILE:-1200}" 1200)"
+MAX_DIFF_LINES_PER_FILE="$(require_positive_int REVIEW_MAX_DIFF_LINES_PER_FILE \
+    "${REVIEW_MAX_DIFF_LINES_PER_FILE:-1200}" 1200)"
 MAX_LINES_PER_PART="$(require_positive_int REVIEW_MAX_LINES_PER_PART "${REVIEW_MAX_LINES_PER_PART:-1500}" 1500)"
 MAX_FILES="$(require_positive_int REVIEW_MAX_FILES "${REVIEW_MAX_FILES:-200}" 200)"
 
-IGNORE_REGEX='(^yarn.lock$|^pnpm-lock.yaml$|^package-lock.json$|^.review/|^dist/|^.next/|^coverage/|^.turbo/|^.git/|^.yarn/|\.snap$|\.min\.|bun.lock$|bun.lockb$|.yarn|.claude)'
+IGNORE_REGEX='(^yarn.lock$|^pnpm-lock.yaml$|^package-lock.json$|^\.odg/|^dist/|^.next/|^coverage/|^.turbo/|^.git/'
+IGNORE_REGEX+='|^.yarn/|\.snap$|\.min\.|bun.lock$|bun.lockb$|.yarn|^\.claude/)'
 
 choose_base_ref() {
     if [[ -n "${REVIEW_BASE:-}" ]]; then
@@ -62,7 +68,8 @@ choose_base_ref() {
 
     local candidate
 
-    for candidate in origin/main origin/master origin/develop upstream/main upstream/master main master develop HEAD~1; do
+    for candidate in origin/main origin/master origin/develop upstream/main upstream/master \
+        main master develop HEAD~1; do
         if git rev-parse --verify --quiet "$candidate" >/dev/null; then
             printf '%s' "$candidate"
             return
@@ -88,7 +95,7 @@ snapshot_tree() {
     dir="$(mktemp -d)"
     GIT_INDEX_FILE="$dir/index" git read-tree HEAD
     GIT_INDEX_FILE="$dir/index" git add -A
-    GIT_INDEX_FILE="$dir/index" git rm -r -q --cached --ignore-unmatch .review
+    GIT_INDEX_FILE="$dir/index" git rm -r -q --cached --ignore-unmatch .odg
     tree="$(GIT_INDEX_FILE="$dir/index" git write-tree)"
     rm -rf "$dir"
     printf '%s' "$tree"
@@ -112,11 +119,12 @@ reviewed_tree() {
 
 PREVIOUS_TREE=""
 if [[ "$MODE" == "delta" ]]; then
-    if [[ -f "$OUTDIR/state" ]]; then
-        PREVIOUS_TREE="$(sed -n 's/^tree=//p' "$OUTDIR/state" | awk 'NR == 1')"
+    PREVIOUS_STATE="${REVIEW_PREV_STATE:-$OUTDIR/state}"
+    if [[ -f "$PREVIOUS_STATE" ]]; then
+        PREVIOUS_TREE="$(sed -n 's/^tree=//p' "$PREVIOUS_STATE" | awk 'NR == 1')"
     fi
     if [[ -z "$PREVIOUS_TREE" ]] || ! git cat-file -e "${PREVIOUS_TREE}^{tree}" 2> /dev/null; then
-        printf 'review.sh: o modo delta precisa do state de uma revisão anterior em %s; ' "$OUTDIR" >&2
+        printf 'review.sh: o modo delta precisa do state de uma revisão anterior (%s); ' "$PREVIOUS_STATE" >&2
         printf 'rode antes o modo all, staged ou commits\n' >&2
         exit 2
     fi
@@ -139,7 +147,8 @@ gdiff() {
 
 UNTRACKED=""
 if [[ "$MODE" == "all" ]]; then
-    UNTRACKED="$(git -c core.quotePath=false ls-files --others --exclude-standard)"
+    # .odg/ guarda os artefatos da própria revisão: fica fora até da lista de ignorados.
+    UNTRACKED="$(git -c core.quotePath=false ls-files --others --exclude-standard | grep -v '^\.odg/' || true)"
 fi
 
 is_untracked_file() {
@@ -153,7 +162,8 @@ NAME_STATUS="$(
     {
         gdiff --name-status
         if [[ -n "$UNTRACKED" ]]; then
-            printf 'A\t%s\n' $UNTRACKED
+            # Uma linha por arquivo: sem aspas, um nome com espaço viraria dois caminhos inexistentes.
+            awk '{ print "A\t" $0 }' <<< "$UNTRACKED"
         fi
     } | awk -F'\t' 'BEGIN { OFS = "\t" }
         NF == 0 { next }
@@ -285,10 +295,14 @@ PACKAGE_PAIRS="$(
         [[ "$file" =~ \.(ts|tsx|js|jsx|mjs|cjs)$ ]] || continue
         [[ "$(status_of "$file")" == "D" ]] && continue
         read_new_side "$file" \
-            | perl -ne 'while (/(?:from|import|require)\s*\(?\s*["\x27](@[a-z0-9_.-]+\/[a-z0-9_.-]+)["\x27]/g) { print "$1\n" }' \
+            | perl -ne '
+                while (/(?:from|import|require)\s*\(?\s*["\x27](@[a-z0-9_.-]+\/[a-z0-9_.-]+)["\x27]/g) { print "$1\n" }
+            ' \
             | sort -u \
             | while IFS= read -r pkg; do
-                if [[ -f "node_modules/$pkg/AGENTS.md" ]]; then printf '%s@%s\t%s\n' "$pkg" "$(pkg_version "$pkg")" "$file"; fi
+                if [[ -f "node_modules/$pkg/AGENTS.md" ]]; then
+                    printf '%s@%s\t%s\n' "$pkg" "$(pkg_version "$pkg")" "$file"
+                fi
             done
     done <<< "$REVIEWABLE_FILES"
 )"
@@ -297,6 +311,24 @@ PACKAGE_PAIRS="$(
 
 mkdir -p "$OUTDIR"
 rm -f "$OUTDIR"/index.md "$OUTDIR"/part-*.md
+# O output da revisão anterior não é sobrescrito: vira output.prev-<data>.md (com o state que ele viu), e o
+# index.md manda lê-lo no modo delta (review.md → Re-review). Sem output.md (review.sh rodado de novo antes
+# de escrever o novo), o index.md aponta o output.prev-* mais recente.
+PREVIOUS_OUTPUT=""
+PREVIOUS_OUTPUT_STATE=""
+if [[ -f "$OUTDIR/output.md" ]]; then
+    stamp="$(date -u -r "$OUTDIR/output.md" '+%Y%m%dT%H%M%SZ' 2> /dev/null || date -u '+%Y%m%dT%H%M%SZ')"
+    PREVIOUS_OUTPUT="$OUTDIR/output.prev-$stamp.md"
+    mv "$OUTDIR/output.md" "$PREVIOUS_OUTPUT"
+    if [[ -f "$OUTDIR/state" ]]; then cp "$OUTDIR/state" "$OUTDIR/state.prev-$stamp"; fi
+else
+    PREVIOUS_OUTPUT="$(find "$OUTDIR" -maxdepth 1 -name 'output.prev-*.md' | LC_ALL=C sort | awk 'END { print }')"
+fi
+if [[ -n "$PREVIOUS_OUTPUT" ]]; then
+    stamp="${PREVIOUS_OUTPUT##*/output.prev-}"
+    stamp="${stamp%.md}"
+    [[ -f "$OUTDIR/state.prev-$stamp" ]] && PREVIOUS_OUTPUT_STATE="$OUTDIR/state.prev-$stamp"
+fi
 
 PART=0
 PART_LINES=0
@@ -392,16 +424,96 @@ skill_version() {
     fi
 }
 
+# Seções do checklist que as linhas adicionadas disparam por token. É piso, não teto: o modelo ainda
+# avalia o gatilho das outras, e nenhuma seção listada aqui vai para "Gatilhos ausentes".
+ADDED_LINES="$(
+    while IFS= read -r f; do
+        [[ -z "$f" ]] && continue
+        # Untracked ilegível (symlink quebrado, sem permissão) não derruba o script: a última falha do laço
+        # viraria o status da substituição e o `set -e` pararia tudo.
+        if is_untracked_file "$f"; then
+            sed 's/^/+/' "./$f" 2> /dev/null || true
+        else
+            # Com o caminho antigo no pathspec, o rename com edição não vira arquivo inteiro adicionado.
+            resolve_pathspec "$f"
+            gdiff --unified=0 -- "${PATHSPEC[@]}" | grep -E '^\+([^+]|$)' || true
+        fi
+    done <<< "$REVIEWABLE_FILES"
+)"
+TRIGGERS=""
+trigger() {
+    local hits
+    hits="$(grep -cE -- "$2" <<< "$ADDED_LINES" || true)"
+    if (( hits > 0 )); then TRIGGERS+="- **$1** — $hits added line(s) match \`$2\`"$'\n'; fi
+    return 0
+}
+trigger Error 'try \{|catch|\?\?|\|\||retry\(|logger|\.(error|warn)\('
+trigger Config 'process\.env|ConfigName\.|\.optional\(|\.nullable\(|\?: |"[^"]+": "[~^]?[0-9]'
+trigger Mechanism 'while \(|for \(|setTimeout|setInterval|new (Map|Set|Date|URL)|\.(replace|split)\(|JSON\.parse|throw '
+trigger Input '\.json\(\)|\.text\(\)|request\.|params\.|query\.|headers|innerText|textContent|readFile|process\.argv'
+trigger Suppression 'eslint-disable|@ts-(ignore|expect-error|nocheck)|(istanbul|c8|v8) ignore|skipLibCheck'
+
+# Gate removido: linha que sai de hook ou CI e rodava lint, tsc ou teste (ou CI que passa a tolerar falha).
+GATE_FILES_REGEX='(^|/)(\.husky/|\.lintstagedrc|lint-staged\.config\.|\.pre-commit-config\.yaml$'
+GATE_FILES_REGEX+='|\.gitlab-ci\.yml$|\.github/workflows/|package\.json$)'
+GATE_LINES="$(
+    { grep -E "$GATE_FILES_REGEX" <<< "$REVIEWABLE_FILES" || true; } | while IFS= read -r f; do
+        [[ -z "$f" ]] && continue
+        is_untracked_file "$f" && continue
+        resolve_pathspec "$f"
+        gdiff --unified=0 -- "${PATHSPEC[@]}" \
+            | grep -E '^-([^-]|$)' | grep -iE 'lint|tsc|type-?check|test|vitest|jest|eslint' \
+            | grep -vE '^-[[:space:]]*"[^"]+":[[:space:]]*"([~^<>=]*[0-9x*]|workspace:|npm:|latest)' \
+            | sed "s|^|$f: |" || true
+        gdiff --unified=0 -- "${PATHSPEC[@]}" | grep -E '^\+[[:space:]]*allow_failure:[[:space:]]*true' \
+            | sed "s|^|$f: |" || true
+    done
+)"
+
+# Lockfile alterado: fica fora das partes, mas é mudança de dependência; o index.md lista as resoluções.
+LOCK_FILES="$(grep -E '(^|/)(yarn\.lock|pnpm-lock\.yaml|package-lock\.json|bun\.lock)$' <<< "$IGNORED_FILES" || true)"
+if [[ -n "$LOCK_FILES" ]]; then
+    TRIGGERS+="- **Config** — lockfile changed (see **Lockfile Changes**)"$'\n'
+fi
+
+# Resoluções que saem (-) e entram (+) no lockfile, uma por linha: yarn 2+ (`resolution:`), yarn 1 e npm
+# (`resolved` .tgz: nome com escopo pela URL, versão pelo tarball), pnpm (chave `nome@versão:`).
+lock_resolutions() {
+    if is_untracked_file "$1"; then
+        sed 's/^/+/' "./$1" 2> /dev/null || true
+    else
+        gdiff --text --unified=0 -- "$1"
+    fi | sed -nE \
+        -e 's/^([-+])[[:space:]]+resolution: "(.+)"$/\1 \2/p' \
+        -e 's|^([-+])[[:space:]]+resolved "[a-z]+://[^/"]+/([^"]+)/-/[^"#]+-([0-9][^"#]*)\.tgz[^"]*"$|\1 \2@\3|p' \
+        -e 's/^([-+])[[:space:]]+"resolved": "[a-z]+:\/\/[^\/"]+\/([^"]+)\/-\/[^"]+-([0-9][^"]*)\.tgz",?$/\1 \2@\3/p' \
+        -e "s/^([-+])[[:space:]]{2}'?\/?([^[:space:]':]+@[^[:space:]':(]+)'?:$/\1 \2/p" \
+        | sed -E 's/::__archiveUrl=.*$//' \
+        | awk '
+            # Sem repetição, e sem a resolução que só mudou de lugar (sai e entra igual).
+            !seen[$0]++ { line[++n] = $0; key[$0] = 1 }
+            END {
+                for (i = 1; i <= n; i++) {
+                    other = (substr(line[i], 1, 1) == "-" ? "+" : "-") substr(line[i], 2)
+                    if (!(other in key)) print line[i]
+                }
+            }'
+}
+
 # ---------------------------------------------------------------- index --
 
 {
-    printf '# Review: `%s` (mode: %s)\n' "$(git branch --show-current 2>/dev/null || echo HEAD)" "$MODE"
+    # Com HEAD destacado (checkout do review-task.sh) a branch vem de REVIEW_BRANCH; sem ela, o SHA curto.
+    TITLE_BRANCH="${REVIEW_BRANCH:-$(git branch --show-current 2>/dev/null || true)}"
+    printf '# Review: `%s` (mode: %s)\n' "${TITLE_BRANCH:-$(git rev-parse --short HEAD)}" "$MODE"
 
     printf '\n## Review Scope\n\n'
     case "$MODE" in
-        all)     printf -- '- Diff: `%s` (merge-base with `%s`) → **working tree**, plus untracked files\n' "$MERGE_BASE" "$BASE_REF" ;;
+        all)     printf -- '- Diff: `%s` (merge-base with `%s`) → **working tree**, plus untracked files\n' \
+                     "$MERGE_BASE" "$BASE_REF" ;;
         staged)  printf -- '- Diff: `HEAD` → **index** (staged changes only)\n' ;;
-        commits) printf -- '- Diff: `%s` (merge-base with `%s`) → `HEAD` (committed changes only)\n' "$MERGE_BASE" "$BASE_REF" ;;
+        commits) printf -- '- Diff: `%s` (merge-base with `%s`) → `HEAD` (committed changes only)\n' \
+                     "$MERGE_BASE" "$BASE_REF" ;;
         delta)
             printf -- '- Diff: tree `%s` of the previous review (`state`) → **working tree**, ' "${PREVIOUS_TREE:0:12}"
             printf 'plus untracked files: only what changed since that review\n'
@@ -409,6 +521,13 @@ skill_version() {
     esac
     printf -- '- Generated: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     printf -- '- Skill: odg %s\n' "$(skill_version || printf 'desconhecida')"
+
+    if [[ "$MODE" == "delta" && -n "$PREVIOUS_OUTPUT" ]]; then
+        printf '\n## Previous Review\n\n'
+        printf -- '- `%s`%s. Read it before writing the new output and give each of its findings a status ' \
+            "$PREVIOUS_OUTPUT" "${PREVIOUS_OUTPUT_STATE:+ (state: \`$PREVIOUS_OUTPUT_STATE\`)}"
+        printf '(review.md → *Re-review*, step 2).\n'
+    fi
 
     if [[ -n "$PURE_RENAME_PAIRS" ]]; then
         printf '\n## Renamed Paths (no content changes)\n\n'
@@ -450,16 +569,33 @@ skill_version() {
 
     printf '\n## Risk Areas\n\n'
     risks=""
-    grep -Eq '(Container|Provider|Kernel)' <<< "$REVIEWABLE_FILES" && risks="${risks}- Dependency Injection / Container Wiring\n"
-    grep -Eq '(Event|Listener)'            <<< "$REVIEWABLE_FILES" && risks="${risks}- Event Flow / Event Dispatching\n"
-    grep -Eq '(Service)'                   <<< "$REVIEWABLE_FILES" && risks="${risks}- Service Behavior / Side Effects\n"
-    grep -Eq '(Config)'                    <<< "$REVIEWABLE_FILES" && risks="${risks}- Configuration Contracts / Runtime Configuration\n"
-    grep -Eq '(Page|Handler|Selector)'     <<< "$REVIEWABLE_FILES" && risks="${risks}- Crawler Flow / Page Interaction\n"
-    grep -Eiq '(Middleware|Cors|Auth|Session|RateLimit|Token|Secret|Crypt|Validator)' <<< "$REVIEWABLE_FILES" && risks="${risks}- Security / Request Boundary (CORS, auth, rate limit, input validation)\n"
+    grep -Eq '(Container|Provider|Kernel)' <<< "$REVIEWABLE_FILES" \
+        && risks+="- Dependency Injection / Container Wiring\n"
+    grep -Eq '(Event|Listener)'            <<< "$REVIEWABLE_FILES" && risks+="- Event Flow / Event Dispatching\n"
+    grep -Eq '(Service)'                   <<< "$REVIEWABLE_FILES" && risks+="- Service Behavior / Side Effects\n"
+    grep -Eq '(Config)'                    <<< "$REVIEWABLE_FILES" \
+        && risks+="- Configuration Contracts / Runtime Configuration\n"
+    grep -Eq '(Page|Handler|Selector)'     <<< "$REVIEWABLE_FILES" && risks+="- Crawler Flow / Page Interaction\n"
+    grep -Eiq '(Middleware|Cors|Auth|Session|RateLimit|Token|Secret|Crypt|Validator)' <<< "$REVIEWABLE_FILES" \
+        && risks+="- Security / Request Boundary (CORS, auth, rate limit, input validation)\n"
+    if [[ -n "$GATE_LINES" ]]; then
+        risks+="- Gate removed or weakened: a hook or CI line that ran lint, tsc or tests leaves the diff "
+        risks+="(checklist **Gate-enforced**, build.md → *Hooks and CI*):\n"
+        while IFS= read -r line; do risks+="  - \`${line//\\/\\\\}\`\n"; done <<< "$GATE_LINES"
+    fi
     if [[ -z "$risks" ]]; then
         printf '_No obvious high-risk areas detected._\n'
     else
         printf '%b' "$risks"
+    fi
+
+    printf '\n## Checklist Sections Triggered\n\n'
+    if [[ -z "$TRIGGERS" ]]; then
+        printf '_No token of Error, Config, Mechanism, Input or Suppression in the added lines; '
+        printf 'judge their triggers from the diff._\n'
+    else
+        printf '%s' "$TRIGGERS"
+        printf '\nEvaluate each section above; none of them goes under `Gatilhos ausentes`.\n'
     fi
 
     printf '\n## Changed Files\n\n'
@@ -472,24 +608,48 @@ skill_version() {
     fi
 
     if [[ "$MODE" == "all" ]]; then
-        INDEX_STATE="$(git -c core.quotePath=false status --short --untracked-files=all 2>/dev/null | grep -vE '^.. \.review/' || true)"
+        INDEX_STATE="$(git -c core.quotePath=false status --short --untracked-files=all 2>/dev/null \
+            | grep -vE '^.. \.odg/' || true)"
         if [[ -n "$INDEX_STATE" ]]; then
             printf '\n## Index State\n\n'
             printf '`git status --short` (index column, worktree column). A commit now takes only the first column.\n\n'
             printf '```\n%s\n```\n' "$INDEX_STATE"
             if grep -q '^AD ' <<< "$INDEX_STATE"; then
-                printf '\n`AD`: staged as new, deleted on disk, absent from the diff above but a commit would publish it. Unstage it or review it with `git show :<path>`.\n'
+                printf '\n`AD`: staged as new, deleted on disk, absent from the diff above '
+                printf 'but a commit would publish it. Unstage it or review it with `git show :<path>`.\n'
             fi
         fi
     fi
 
     if [[ -n "$IGNORED_FILES" ]]; then
         printf '\n## Ignored Files\n\n'
-        printf 'Changed but not diffed (lockfiles, snapshots, build output); dependency changes show in `package.json`.\n\n'
+        printf 'Changed but not diffed (lockfiles, snapshots, build output). '
+        printf 'A changed lockfile is summarized under **Lockfile Changes** below.\n\n'
         while IFS= read -r f; do
             [[ -z "$f" ]] && continue
             printf -- '- `%s` (%s)\n' "$f" "$(status_of "$f")"
         done <<< "$IGNORED_FILES"
+    fi
+
+    if [[ -n "$LOCK_FILES" ]]; then
+        printf '\n## Lockfile Changes\n\n'
+        printf 'Resolutions that left (-) and entered (+) each lockfile, for checklist **Config** (**Version pins**); '
+        printf 'not a **Task Scope** finding.\n\n'
+        while IFS= read -r lock; do
+            [[ -z "$lock" ]] && continue
+            changed="$(lock_resolutions "$lock")"
+            if [[ -z "$changed" ]]; then
+                printf -- '- `%s`: changed, format not parsed; judge the dependencies from `package.json`\n' \
+                    "$lock"
+                continue
+            fi
+            total="$(awk 'END { print NR }' <<< "$changed")"
+            printf -- '- `%s`: %s removed, %s added\n' "$lock" \
+                "$(grep -c '^- ' <<< "$changed" || true)" "$(grep -c '^+ ' <<< "$changed" || true)"
+            # awk em vez de `head`: o SIGPIPE derrubaria o script sob `pipefail`.
+            awk 'NR <= 80 { sub(/^[-+] /, "  &`"); print $0 "`" }' <<< "$changed"
+            if (( total > 80 )); then printf '  - … %s more\n' "$(( total - 80 ))"; fi
+        done <<< "$LOCK_FILES"
     fi
 
     if [[ -n "${REVIEW_DEPS_NOTE:-}" ]]; then
@@ -500,11 +660,15 @@ skill_version() {
     if [[ -z "$PACKAGE_PAIRS" ]]; then
         printf '_No registered packages imported by the reviewed files._\n'
     else
-        printf 'Candidates: before emitting findings, read the `AGENTS.md` of each package below that a changed line calls:\n\n'
+        printf 'Candidates: before emitting findings, read the `AGENTS.md` '
+        printf 'of each package below that a changed line calls:\n\n'
         printf '%s\n' "$PACKAGE_PAIRS" | sort -u | awk -F'\t' '
             { files[$1] = (files[$1] == "" ? "" : files[$1] ", ") "`" $2 "`" }
             END {
-                for (p in files) { n = p; sub(/@[^@]*$/, "", n); printf "- `%s` — [AGENTS.md](node_modules/%s/AGENTS.md) — imported by %s\n", p, n, files[p] }
+                for (p in files) {
+                    n = p; sub(/@[^@]*$/, "", n)
+                    printf "- `%s` — [AGENTS.md](node_modules/%s/AGENTS.md) — imported by %s\n", p, n, files[p]
+                }
             }
         ' | sort
     fi

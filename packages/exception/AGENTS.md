@@ -2,38 +2,38 @@
 
 ## 🎯 Purpose
 
-- Classe base `Error` tipada com encadeamento (`previous` interno), `code` opcional e metadado `original`.
-- Normalização de valores arbitrários em instâncias de `Exception` via `parse` / `parseOrDefault`.
-- Registro global de pós-processadores (`$parsers`) para ajustar o resultado de `parse`, transformando Errors em Exception
-- Subclasses prontas: `UnknownException`, `AbortException` (detecção por `name === "AbortError"` em objetos), `InvalidArgumentException`.
-- Centraliza todos os erros da aplicação em uma única classe.
-- Garante que todos os erros sejam tratados de forma consistente.
-- Facilita o tratamento para auditoria e monitoramento de erros.
+- Typed `Error` base class with chaining (internal `previous`), optional `code` and `original` metadata.
+- Normalizes arbitrary values into `Exception` instances via `parse` / `parseOrDefault`.
+- Global registry of post-processors (`$parsers`) that adjust the result of `parse`, turning Errors into Exceptions.
+- Ready subclasses: `UnknownException`, `AbortException` (detected on objects by `name === "AbortError"`), `InvalidArgumentException`.
+- Centralizes all application errors in a single class.
+- Ensures all errors are handled consistently.
+- Eases handling for error auditing and monitoring.
 
 ## 📜 Contracts
 
 - `ParserException`: `(newException: Exception, original: unknown) => Exception`.
-- `Exception`: `message: string`; `code?: number | string`; `original?: unknown`; `name` definido no construtor como `constructor.name`.
-- Construtor: `new Exception(message, previous?, code?)` — `previous` passa por `Exception.parse` e vira encadeamento acessível por `getPrevious()`.
-- `Exception.$parsers`: `Set<ParserException>` compartilhado por todas as chamadas a `parse`.
-- `Exception.parse(exception?)`: `undefined` se entrada vazia; devolve `Exception` existente sem clonar; caso contrário cria instância (via heurísticas internas) e aplica cada parser em `$parsers`.
+- `Exception`: `message: string`; `code?: number | string`; `original?: unknown`; `name` set in the constructor to `constructor.name`.
+- Constructor: `new Exception(message, previous?, code?)` — `previous` goes through `Exception.parse` and becomes the chain read by `getPrevious()`.
+- `Exception.$parsers`: `Set<ParserException>` shared by every `parse` call.
+- `Exception.parse(exception?)`: `undefined` for empty (falsy) input; returns an existing `Exception` without cloning; otherwise creates an instance (via internal heuristics) and applies each parser in `$parsers`.
 - `Exception.parseOrDefault(exception, message)`: `parse(exception) ?? new UnknownException(message, exception)`.
 - `getPrevious()`: `Exception | undefined`.
 
 ## 🚦 Rules (Usage)
 
-- Estenda `Exception` (ou use `UnknownException` / `InvalidArgumentException`) para erros de domínio com `name` estável.
-- Passe `previous` quando quiser preservar a causa; leia com `getPrevious()`.
-- Use `parse` ao receber `unknown` de APIs externas antes de logar ou propagar.
-- Use `parseOrDefault` quando precisar garantir uma instância mesmo com entrada vazia/inesperada (segundo parâmetro vira mensagem do fallback `UnknownException`).
-- Registre em `$parsers` apenas transformações determinísticas; a ordem de iteração do `Set` importa.
+- Extend `Exception` (or use `UnknownException` / `InvalidArgumentException`) for domain errors with a stable `name`.
+- Pass `previous` to keep the cause; read it with `getPrevious()`.
+- Use `parse` on `unknown` values from external APIs before logging or rethrowing.
+- Use `parseOrDefault` when you need an instance even for empty/unexpected input (the second parameter becomes the message of the fallback `UnknownException`).
+- Register only deterministic transforms in `$parsers`; the `Set` iteration order matters.
 
 ## 💥 Exceptions
 
-- A API estática não declara `throw` no contrato; falhas podem escapar se um callback em `$parsers` lançar.
-- `throw new Exception(...)` / subclasses: comportamento usual de `Error` no runtime JS/TS.
+- The static API declares no `throw` in its contract; failures can escape if a `$parsers` callback throws.
+- `throw new Exception(...)` / subclasses: usual `Error` behavior in the JS/TS runtime.
 
 ## ⚠️ Integration Pitfalls
 
-- `$parsers` é estado global de processo: afeta todos os consumidores do pacote no mesmo runtime (testes paralelos, múltiplos apps no mesmo processo).
-- `parse` com objeto plano copia chaves enumeráveis via `for...in` na normalização interna; não espere fidelidade 1:1 para todos os tipos de valor.
+- `$parsers` is process-global state: it affects every consumer of the package in the same runtime (parallel tests, several apps in one process).
+- `parse` on a plain object copies its own enumerable keys (`for...in` + `Object.hasOwn`) during internal normalization; don't expect 1:1 fidelity for every value type.
