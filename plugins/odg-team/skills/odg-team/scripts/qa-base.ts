@@ -19,13 +19,13 @@
  * Exit: 0 every file ran (PASS or FAIL is the result, not an error) · 1 usage, a Git failure or a file that could not
  * run · 2 no repository found for the card.
  */
-import fs from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { CardFolder } from "./lib/card.ts";
 import {
     commandFor,
+    copyLocalEnvironment,
     didCopyBase,
     quoted,
     shell,
@@ -33,7 +33,6 @@ import {
 import {
     copyFile,
     isPresent,
-    listFolder,
     readTextIfPresent,
     remove,
     temporaryFolder,
@@ -99,27 +98,6 @@ async function runFile(copy: string, command: string, file: string, deadline: nu
     const passed = result?.status === 0 ? "PASS" : "FAIL";
 
     return { file, output, result: isNotRun ? "NOT RUN" : passed };
-}
-
-/**
- * Copies the working tree's `.env*` files that the archive did not bring (ignored by Git, so absent from the
- * merge-base): without them the app's config validation fails at boot and no test runs on the base.
- *
- * @param {string} source The repository's working tree.
- * @param {string} copy The base copy.
- * @returns {Promise<void>}
- */
-async function copyLocalEnvironment(source: string, copy: string): Promise<void> {
-    const entries = await listFolder(source);
-    const names = entries.filter((name) => name.startsWith(".env"));
-
-    /* Files only: a `.env` folder (a Python virtualenv, a `.env.d/`) is not configuration to copy. */
-    const missing = await Promise.all(names.map(async (name) => !await isPresent(path.join(copy, name))
-        // eslint-disable-next-line security/detect-non-literal-fs-filename -- a top-level entry of the repository
-        && await fs.stat(path.join(source, name)).then((stats) => stats.isFile()).catch(() => false)));
-
-    await Promise.all(names.filter((_name, index) => missing[index])
-        .map(async (name) => copyFile(path.join(source, name), path.join(copy, name))));
 }
 
 /**

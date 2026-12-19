@@ -1,7 +1,8 @@
 /*
  * Check: runs each of the card's repositories' type check, lint and tests, and records the result (rules in
- * lib/checks.ts: lint on the changed files, each problem marked `(new)` or `(on base)`; tsc and tests on the whole
- * project, every error failing). The developer runs it before each review and before the report; `deliver.ts`
+ * lib/checks.ts: lint on the changed files, each problem marked `(new)` or `(on base)`; tsc on the whole project,
+ * every error failing; tests on the whole project, each failure marked `(new)`, `(on base)` or `(intermittent)`, only
+ * new ones failing). The developer runs it before each review and before the report; `deliver.ts`
  * reads the record.
  *
  * Usage: bun check.ts <card> [--root <directory>] [--repo <name>]... [--only tsc,lint,test]

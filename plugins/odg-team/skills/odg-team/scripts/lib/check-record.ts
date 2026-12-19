@@ -193,6 +193,7 @@ export type {
     CheckNameType,
     CheckRecordInterface,
     CheckResultInterface,
+    CheckStatusType,
 };
 
 export {
