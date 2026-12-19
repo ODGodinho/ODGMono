@@ -11,7 +11,7 @@
  *   or redirects into only those same paths.
  * The Bash checks are a guard against mistakes, not a sandbox.
  *
- * Input: the hook JSON on stdin (`agent_type`, `cwd`, `tool_name`, `tool_input`).
+ * Input: the hook JSON on stdin (`agent_type`, `cwd`, `tool_name`, `tool_input`), through agent-guard.sh.
  * Output: a `permissionDecision: deny` JSON when refused; nothing otherwise. Exit 0. Needs Bun;
  * input it cannot read is denied when it names one of the two agents.
  */

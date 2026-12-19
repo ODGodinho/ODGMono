@@ -68,7 +68,7 @@ Project facts (tracker when there is one, fields, VCS host, repository folder, c
 - **`references/claude-code.md`** — verified Claude Code behavior.
 - **`scripts/route.ts`** — runs the `odg` skill's `route.sh` so a command pre-approves one fixed path; the analyst fills *Surface* with it.
 - **`scripts/check.ts`** — type check, lint and tests per repository (`check_*` keys), recorded against the working tree.
-- **`scripts/agent-guard.ts`** — PreToolUse hook: the reviewer agent writes only under `.odg/`; the QA agent writes only tests, `.odg/` and temporary files, and installs nothing.
+- **`scripts/agent-guard.ts`** — PreToolUse hook, started by `agent-guard.sh`, which refuses the call when it fails: the reviewer agent writes only under `.odg/`; the QA agent writes only tests, `.odg/` and temporary files, and installs nothing.
 - **`scripts/qa-base.ts`** — runs the card's test files on a copy of the merge-base, for the QA agent at level `full` and, on a defect, at `light`.
 - **`scripts/deliver.ts`** — the delivery: `plan`, then `commit`, `push` and `mr` one confirmed step at a time, and `report`.
 - **`scripts/script-approval.ts`** — PreToolUse hook: the plugin's own scripts (and the `odg` review check) run without a prompt when called alone.

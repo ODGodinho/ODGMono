@@ -26,7 +26,8 @@ The only reference of this skill that depends on Claude Code. Verified on 2026-1
 
 - A hook fired inside a subagent receives `agent_id` and `agent_type` (`odg-team:reviewer` for the reviewer); in the main conversation both are absent. Plugin hooks live in `hooks/hooks.json`; a plugin agent's own `hooks` key is ignored.
 - Plugins cannot ship allow rules. `scripts/script-approval.ts` (PreToolUse) returns `allow` only for the calls its header lists; deny rules still win, and everything else the developer runs follows the session's rules.
-- `scripts/agent-guard.ts` (PreToolUse) denies the reviewer's writes outside `.odg/` and the QA agent's writes outside tests, `.odg/` and temporary files.
+- `scripts/agent-guard.ts` (PreToolUse) denies the reviewer's writes outside `.odg/` and the QA agent's writes outside tests, `.odg/` and temporary files; `scripts/agent-guard.sh` starts it only for those agents.
+- A PreToolUse hook that times out or exits non-zero lets the call run unless the handler sets `"onFailure": "block"` (verified on 2.1.353); the guard sets it. Under memory pressure a 10 s timeout took minutes to fire (2026-12-18). `if` (one permission rule per handler, such as `Bash(bun *)`) keeps a hook from starting for other calls.
 
 ## Commands
 

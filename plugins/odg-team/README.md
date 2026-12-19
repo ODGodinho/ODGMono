@@ -257,8 +257,8 @@ The developer runs over many turns, where a command's pre-approved tools no long
 
 | Hook | Event | What it does |
 | --- | --- | --- |
-| `script-approval` | PreToolUse | Approves the plugin's own scripts (`check.ts`, `qa-base.ts`, `route.ts`, and `deliver.ts` only for `plan` and `report`) and the `odg` review scripts (`review.sh` and `review-check.sh` working under `.odg/`), only when called alone (no pipe, substitution, escape or redirect, inside double quotes too). Approving `check.ts` runs, without a prompt, the `check_*` commands and the `tsc:check`/`typecheck`, `lint` and `test` scripts of the repositories the card touches: it trusts their configuration and `package.json`. Your deny rules still win |
-| `agent-guard` | PreToolUse | Keeps the reviewer agent's writes inside `.odg/`, and the QA agent's to tests, `.odg/` and temporary files, with no package install or Git change |
+| `script-approval` | PreToolUse | Approves the plugin's own scripts (`check.ts`, `qa-base.ts`, `route.ts`, and `deliver.ts` only for `plan` and `report`) and the `odg` review scripts (`review.sh` and `review-check.sh` working under `.odg/`), only when called alone (no pipe, substitution, escape or redirect, inside double quotes too); it starts only for `bun` and `bash` calls. Approving `check.ts` runs, without a prompt, the `check_*` commands and the `tsc:check`/`typecheck`, `lint` and `test` scripts of the repositories the card touches: it trusts their configuration and `package.json`. Your deny rules still win |
+| `agent-guard` | PreToolUse | Keeps the reviewer agent's writes inside `.odg/`, and the QA agent's to tests, `.odg/` and temporary files, with no package install or Git change. It starts Bun only for those agents, and refuses their call when it fails or times out |
 
 The developer's edits and commits, and your repositories' own commands, follow your session's permission rules. To avoid approving them one by one, allow them in the session root's settings, for example:
 

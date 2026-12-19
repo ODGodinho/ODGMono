@@ -7,8 +7,9 @@
                 "hooks": [
                     {
                         "type": "command",
-                        "command": "bun \"${CLAUDE_PLUGIN_ROOT}/skills/odg-team/scripts/agent-guard.ts\"",
-                        "timeout": 10
+                        "command": "sh \"${CLAUDE_PLUGIN_ROOT}/skills/odg-team/scripts/agent-guard.sh\"",
+                        "timeout": 30,
+                        "onFailure": "block"
                     }
                 ]
             },
@@ -17,6 +18,13 @@
                 "hooks": [
                     {
                         "type": "command",
+                        "if": "Bash(bun *)",
+                        "command": "bun \"${CLAUDE_PLUGIN_ROOT}/skills/odg-team/scripts/script-approval.ts\"",
+                        "timeout": 10
+                    },
+                    {
+                        "type": "command",
+                        "if": "Bash(bash *)",
                         "command": "bun \"${CLAUDE_PLUGIN_ROOT}/skills/odg-team/scripts/script-approval.ts\"",
                         "timeout": 10
                     }
