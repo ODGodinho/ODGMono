@@ -40,6 +40,7 @@ const withoutBun = "/usr/bin:/bin";
 
 /* A repository outside the temporary folder rule: the guard judges paths from its top level. */
 const root = await temporaryFolder("odg-team-guard-");
+const odg = path.join(root, ".odg", "IN-1", "qa");
 
 /**
  * Runs the launcher with one hook input.
@@ -80,6 +81,34 @@ const cases: Array<[ string, HookCaseInterface ]> = [
     [ "reviewer writes into src", { agent: reviewer, command: "echo x > src/a.ts", isDenied: true } ],
     [ "reviewer edits in place", { agent: reviewer, command: "sed -i '' s/a/b/ src/a.ts", isDenied: true } ],
     [ "reviewer commits", { agent: reviewer, command: "git -C . commit -m x", isDenied: true } ],
+    [
+        "reviewer writes .odg through its variable",
+        { agent: reviewer, command: `R=${root}/.odg/IN-1; echo x > "$R/review.md"`, isDenied: false },
+    ],
+    [
+        "QA run.log through its variable",
+        {
+            agent: qaAgent,
+            command: `O=${odg}; mkdir -p $O/repo; yarn vitest run tests/a.test.ts > $O/repo/run.log 2>&1; tail $O/repo/run.log`,
+            isDenied: false,
+        },
+    ],
+    [ "QA braced and quoted variable", { agent: qaAgent, command: `export O="${odg}" && echo x > "\${O}/run.log"`, isDenied: false } ],
+    [ "QA variable built from another", { agent: qaAgent, command: `R=${root}; O=$R/.odg/IN-1; echo x >> $O/run.log`, isDenied: false } ],
+    [ "QA variable leaving .odg", { agent: qaAgent, command: "O=.odg; echo x > $O/../src/a.ts", isDenied: true } ],
+    [ "QA unassigned variable", { agent: qaAgent, command: "echo x > $DIR/a.ts", isDenied: true } ],
+    [ "QA unassigned variable under .odg", { agent: qaAgent, command: "echo x > .odg/$X/a.ts", isDenied: true } ],
+    [ "QA variable reassigned later", { agent: qaAgent, command: "O=.odg; O=src; echo x > $O/a.ts", isDenied: true } ],
+    [
+        "QA variable rebound by a loop",
+        { agent: qaAgent, command: "O=.odg; for O in src; do echo x > $O/a.ts; done", isDenied: true },
+    ],
+    [ "QA assignment in a subshell", { agent: qaAgent, command: "(O=.odg); echo x > $O/a.ts", isDenied: true } ],
+    [ "QA conditional assignment", { agent: qaAgent, command: "false && O=.odg; echo x > $O/a.ts", isDenied: true } ],
+    [ "QA variable in single quotes", { agent: qaAgent, command: "O='$X'; echo x > $O/a.ts", isDenied: true } ],
+    [ "QA command substitution", { agent: qaAgent, command: "echo x > $(pwd)/src/a.ts", isDenied: true } ],
+    [ "QA removes evidence through its variable", { agent: qaAgent, command: `O=${odg}; rm -f $O/old.log`, isDenied: false } ],
+    [ "QA removes through an unassigned variable", { agent: qaAgent, command: "rm -f $X/src/a.ts", isDenied: true } ],
     [ "QA installs a package", { agent: qaAgent, command: "yarn add left-pad", isDenied: true } ],
     [ "QA writes a test file", { agent: qaAgent, file: path.join(root, "tests", "a.test.ts"), isDenied: false } ],
     [ "QA writes production code", { agent: qaAgent, file: path.join(root, "src", "a.ts"), isDenied: true } ],

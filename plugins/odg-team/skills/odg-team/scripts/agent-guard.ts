@@ -11,6 +11,9 @@
  *   or redirects into only those same paths.
  * The Bash checks are a guard against mistakes, not a sandbox.
  *
+ * Paths written through a variable the command itself assigns (`O=<path>; … > $O/run.log`) are judged expanded; a
+ * path that keeps another expansion (`$`, a backtick) is refused.
+ *
  * Input: the hook JSON on stdin (`agent_type`, `cwd`, `tool_name`, `tool_input`), through agent-guard.sh.
  * Output: a `permissionDecision: deny` JSON when refused; nothing otherwise. Exit 0. Needs Bun;
  * input it cannot read is denied when it names one of the two agents.
@@ -89,6 +92,58 @@ const reviewerRefusedWrite = "The odg-team reviewer writes only its review outpu
 
 /* Quoted text the shell does not expand: a `>` inside it is an argument, not a redirect. */
 const inertQuotes = /'[^']*'|"[^"$\\`]*"/gu;
+
+/* An assignment at the start of the command (`O=<value>;`, `export O=<value> &&`), with the value it can expand. */
+const leadingAssignment = /^\s*(?:export )?(?<name>[A-Z_a-z]\w*)=(?<value>"[^"\\`]*"|'[^']*'|[^\s"&'();<>\\`|]*)\s*(?:&&|[\n;])/u;
+const variableOrLiteral = /'[^']*'|\$\{(?<braced>[A-Z_a-z]\w*)\}|\$(?<name>[A-Z_a-z]\w*)/gu;
+
+/* A name not read through `$`: a later assignment, `read`, `for`, `unset`… makes the leading value unreliable. */
+const bareName = /(?<![\w${])[A-Z_a-z]\w*/gu;
+const placeholder = /\0(?<index>\d+)\0/gu;
+const unresolved = /[$`]/u;
+
+/**
+ * Replaces each `$NAME` and `${NAME}` of a known variable by its value; text in single quotes stays as it is.
+ *
+ * @param {string} shellText Part of a command line.
+ * @param {Map<string, string>} values Known variables.
+ * @returns {string} The text with the known variables expanded.
+ */
+function expandKnown(shellText: string, values: Map<string, string>): string {
+    return shellText.replaceAll(variableOrLiteral, (match: string, ...parts: unknown[]) => {
+        const groups = parts.at(-1) as Partial<Record<"braced" | "name", string>>;
+
+        return values.get(groups.braced ?? groups.name ?? "") ?? match;
+    });
+}
+
+/**
+ * Expands the variables the command assigns at its start (`O=<path>; … > $O/run.log`), as the shell would, so the
+ * paths it writes are judged where they land. A variable the rest of the command can change (any use of its name not
+ * read through `$`), or whose value keeps an expansion, stays unexpanded; the leading assignments are dropped.
+ *
+ * @param {string} command Shell command.
+ * @returns {string} The command after its leading assignments, with their variables expanded.
+ */
+function expandVariables(command: string): string {
+    const values = new Map<string, string>();
+    let rest = command;
+
+    for (let match = leadingAssignment.exec(rest); match?.groups !== undefined; match = leadingAssignment.exec(rest)) {
+        const value = expandKnown(match.groups.value, values).replace(/^(?<quote>["'])(?<inner>.*)\k<quote>$/su, "$<inner>");
+
+        values.set(match.groups.name, value);
+        rest = rest.slice(match[0].length);
+    }
+
+    const rebound = new Set(rest.match(bareName));
+
+    for (const [ name, value ] of values) {
+        if (rebound.has(name) || unresolved.test(value)) values.delete(name);
+    }
+
+    return expandKnown(rest, values);
+}
 
 /**
  * Tells whether one simple command (no `;`, `&` or `|`) is a Git call that changes refs, the index or the tree:
@@ -186,18 +241,28 @@ function isQaPath(cwd: string, target: string): boolean {
 
 /**
  * Tells whether a shell command redirects output to a file the rule refuses. Only the bare syntax counts: a `>`
- * inside inert quotes is an argument (`grep "=> {"`), and a quoted target is emptied, so it is still refused.
+ * inside inert quotes is an argument (`grep "=> {"`); a quoted target is judged without its quotes, and a target that
+ * keeps an expansion (`$`, a backtick) is refused.
  *
  * @param {string} cwd Working directory of the call.
- * @param {string} command Shell command.
+ * @param {string} command Shell command, its variables expanded.
  * @param {PathRuleType} isAllowed Paths the caller may write.
  * @returns {boolean} True when one `>`, `>>`, `>|`, `&>` or `n>` target is refused and is not /dev/null.
  */
 function hasRefusedRedirect(cwd: string, command: string, isAllowed: PathRuleType): boolean {
-    const bare = command.replaceAll(inertQuotes, "''");
-    const targets = bare.matchAll(/(?<!<)(?:&|\d)?>{1,2}\|?\s*(?<target>[^\s&;|]+)/gu).map((match) => match.groups?.target ?? "");
+    const quoted: string[] = [];
+    const bare = command.replaceAll(inertQuotes, (quote) => {
+        quoted.push(quote.slice(1, -1));
 
-    return targets.some((target) => target !== "/dev/null" && !target.startsWith("&") && !isAllowed(cwd, target));
+        return `\0${quoted.length - 1}\0`;
+    });
+    const targets = bare.matchAll(/(?<!<)(?:&|\d)?>{1,2}\|?\s*(?<target>[^\s&;|]+)/gu)
+        .map((match) => match.groups?.target ?? "")
+        .map((target) => target.replaceAll(placeholder, (_mark, index: string) => quoted[Number(index)]));
+
+    return targets.some((target) => target !== "/dev/null"
+        && !target.startsWith("&")
+        && (unresolved.test(target) || !isAllowed(cwd, target)));
 }
 
 /**
@@ -217,7 +282,7 @@ function isQaFileChangeRefused(cwd: string, words: string[]): boolean {
     const judged = new Map([ [ "chmod", operands.slice(1) ], [ "cp", operands.slice(-1) ] ]);
     const changed = judged.get(program) ?? operands;
 
-    return start !== -1 && changed.some((target) => !isQaPath(cwd, target));
+    return start !== -1 && changed.some((target) => unresolved.test(target) || !isQaPath(cwd, target));
 }
 
 /**
@@ -228,7 +293,7 @@ function isQaFileChangeRefused(cwd: string, words: string[]): boolean {
  * @returns {string | undefined} Reason to deny, or nothing to let it pass.
  */
 function reviewerDecision(cwd: string, input: ToolInputInterface | undefined): string | undefined {
-    const command = input?.command;
+    const command = input?.command === undefined ? undefined : expandVariables(input.command);
     const target = input?.file_path ?? input?.notebook_path;
 
     if (command !== undefined) {
@@ -252,7 +317,7 @@ function reviewerDecision(cwd: string, input: ToolInputInterface | undefined): s
  * @returns {string | undefined} Reason to deny, or nothing to let it pass.
  */
 function qaDecision(cwd: string, input: ToolInputInterface | undefined): string | undefined {
-    const command = input?.command;
+    const command = input?.command === undefined ? undefined : expandVariables(input.command);
     const target = input?.file_path ?? input?.notebook_path;
 
     if (command !== undefined) {
